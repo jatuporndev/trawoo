@@ -343,12 +343,12 @@ function SortablePlace(props: {
       {/* Timeline rail: a dot per stop and a line to the next one */}
       <div className="relative w-2 shrink-0" aria-hidden>
         <span
-          className={`absolute left-[3px] w-px bg-sand-deep ${props.index === 0 ? "top-[1.6rem]" : "top-0"} ${
-            props.last ? "h-[1.6rem]" : "-bottom-2"
+          className={`absolute left-[3px] w-px bg-sand-deep ${props.index === 0 ? "top-1/2" : "top-0"} ${
+            props.last ? "h-1/2" : "-bottom-2"
           } ${props.index === 0 && props.last ? "hidden" : ""}`}
         />
         <span
-          className={`absolute left-0 top-[1.35rem] h-[7px] w-[7px] rounded-full ${
+          className={`absolute left-0 top-1/2 h-[7px] w-[7px] -translate-y-1/2 rounded-full ${
             props.place.time ? "bg-forest" : "bg-paper ring-[1.5px] ring-sand-deep"
           }`}
         />
@@ -401,7 +401,7 @@ function PlaceCardView({
       role="button"
       tabIndex={-1}
       onClick={onOpen}
-      className={`group relative flex cursor-pointer items-start gap-3 rounded-2xl bg-paper p-3 pr-1.5 ring-1 ring-sand sm:p-4 sm:pr-3 ${
+      className={`group relative flex cursor-pointer items-center gap-3 rounded-2xl bg-paper p-3 pr-1.5 ring-1 ring-sand sm:p-4 sm:pr-3 ${
         lifted ? "cursor-grabbing shadow-lift ring-2 ring-pink" : ""
       }`}
     >
@@ -413,7 +413,7 @@ function PlaceCardView({
       )}
       <span
         className={`grid shrink-0 place-items-center ${
-          place.emoji ? "h-7 w-7 text-[1.4rem]" : "h-7 w-7 rounded-full bg-forest font-display text-sm font-semibold text-cream"
+          place.emoji ? "emoji h-7 w-7 text-[1.4rem]" : "h-7 w-7 rounded-full bg-forest text-[13px] font-bold leading-none tabular-nums text-cream"
         }`}
       >
         {place.emoji || index + 1}

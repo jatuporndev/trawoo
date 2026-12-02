@@ -191,7 +191,7 @@ function TripView({
           <button
             disabled={!isMember}
             onClick={() => setEditingTrip(true)}
-            className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-sand/60 text-[2rem] md:h-20 md:w-20 md:text-[2.75rem]"
+            className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-sand/60 text-[2rem] emoji md:h-20 md:w-20 md:text-[2.75rem]"
             aria-label="Edit trip"
           >
             {trip.emoji}
@@ -255,7 +255,6 @@ function TripView({
             </button>
           ))}
         </div>
-        {tab === "plan" && groups.length > 1 && places.length > 0 && <DayChips groups={groups} />}
       </div>
 
       <div className="md:grid md:grid-cols-[minmax(0,1fr)_20rem] md:gap-10 lg:grid-cols-[minmax(0,1fr)_22rem]">
@@ -336,56 +335,6 @@ function TripView({
           toast({ text: "You left the trip" });
         }}
       />
-    </div>
-  );
-}
-
-// ---------- Day chips (mobile) ----------
-function DayChips({ groups }: { groups: DayGroup[] }) {
-  const [active, setActive] = useState(groups[0]?.id);
-  const strip = useRef<HTMLDivElement>(null);
-
-  // Highlight the day whose section is under the sticky header.
-  useEffect(() => {
-    const onScroll = () => {
-      let current = groups[0]?.id;
-      for (const g of groups) {
-        const el = document.getElementById(`day-${g.id}`);
-        if (el && el.getBoundingClientRect().top < 160) current = g.id;
-      }
-      setActive(current);
-    };
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, [groups]);
-
-  // Keep the highlighted chip in view.
-  useEffect(() => {
-    const chip = strip.current?.querySelector<HTMLElement>(`[data-day="${active}"]`);
-    chip?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [active]);
-
-  return (
-    <div ref={strip} className="scrollbar-none -mx-5 mt-2 flex gap-1.5 overflow-x-auto px-5">
-      {groups.map((g) => {
-        const on = active === g.id;
-        return (
-          <button
-            key={g.id}
-            data-day={g.id}
-            onClick={() => document.getElementById(`day-${g.id}`)?.scrollIntoView({ behavior: "smooth" })}
-            className={`flex h-11 shrink-0 flex-col items-center justify-center rounded-xl px-3 leading-tight transition-colors ${
-              on ? "bg-forest text-cream" : "bg-paper text-forest ring-1 ring-sand"
-            }`}
-          >
-            <span className="text-[13px] font-semibold">{g.title}</span>
-            {g.sub && g.id !== "none" && (
-              <span className={`text-[10.5px] ${on ? "text-cream/70" : "text-muted"}`}>{g.sub.replace(/^\w+, /, "")}</span>
-            )}
-          </button>
-        );
-      })}
     </div>
   );
 }

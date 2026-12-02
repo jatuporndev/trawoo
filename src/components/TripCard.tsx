@@ -18,7 +18,7 @@ export function TripCard({
   const owner = profiles.get(trip.ownerId);
   return (
     <Link href={`/trips/${trip.id}`} className="card flex items-start gap-3.5 p-3.5 transition-colors hover:bg-cream active:bg-cream">
-      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-sand/60 text-[1.7rem]">{trip.emoji}</span>
+      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-sand/60 text-[1.7rem] emoji">{trip.emoji}</span>
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
           <h3 className="line-clamp-2 font-display text-[1.2rem] font-semibold leading-tight text-forest">{trip.name}</h3>

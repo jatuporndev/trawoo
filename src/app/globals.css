@@ -197,6 +197,12 @@ input[type="time"].field {
   box-shadow: none;
 }
 
+/* Emoji glyphs take their metrics from the text font and sit low; use the emoji font's own. */
+.emoji {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  line-height: 1;
+}
+
 .tag {
   display: inline-flex;
   align-items: center;
