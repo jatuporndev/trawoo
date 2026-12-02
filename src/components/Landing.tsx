@@ -88,9 +88,7 @@ export function Landing({ headline }: { headline?: string }) {
               {busy ? <Spinner className="h-4 w-4" /> : <span className="grid h-7 w-7 place-items-center rounded-full bg-white"><GoogleG /></span>}
               Continue with Google
             </button>
-            {err && <p className="text-sm font-semibold text-pink-deep">{err}</p>}
-            <p className="text-[13px] text-muted">Free. No spam. Just trips.</p>
-          </motion.div>
+            {err && <p className="text-sm font-semibold text-pink-deep">{err}</p>}          </motion.div>
         </section>
 
         {/* Hero collage */}
