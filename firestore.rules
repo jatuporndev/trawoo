@@ -1,0 +1,214 @@
+rules_version = '2';
+
+// trawoo! — Firestore security rules
+//
+// Collections
+//   users/{uid}                   public profile (no email)
+//   handles/{handle}              { uid } — username uniqueness
+//   emails/{email}                { uid } — exact-match lookup only (no listing)
+//   friendRequests/{from_to}      pending requests
+//   friendships/{a_b}             a < b, { users: [a, b] }
+//   trips/{tripId}                trip + visibility
+//   trips/{tripId}/places/{id}    itinerary stops
+//   trips/{tripId}/activity/{id}  append-only timeline
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function isMe(uid) { return signedIn() && me() == uid; }
+    function incoming() { return request.resource.data; }
+
+    function areFriends(a, b) {
+      return exists(/databases/$(database)/documents/friendships/$(a + '_' + b))
+          || exists(/databases/$(database)/documents/friendships/$(b + '_' + a));
+    }
+
+    function tripData(tripId) {
+      return get(/databases/$(database)/documents/trips/$(tripId)).data;
+    }
+
+    function isMember(t) { return me() in t.memberIds; }
+
+    function canView(t) {
+      return isMember(t)
+          || me() in t.viewerIds
+          || (t.visibility == 'friends' && areFriends(me(), t.ownerId));
+    }
+
+    function shortString(v, max) { return v is string && v.size() <= max; }
+
+    // ---------- users ----------
+    match /users/{uid} {
+      allow read: if signedIn();
+
+      function validUser(d) {
+        return d.keys().hasOnly(['displayName', 'nameLower', 'handle', 'photoURL', 'createdAt', 'updatedAt'])
+          && d.displayName is string && d.displayName.size() > 0 && d.displayName.size() <= 60
+          && d.nameLower == d.displayName.lower()
+          && d.handle is string
+          && shortString(d.photoURL, 1000)
+          && getAfter(/databases/$(database)/documents/handles/$(d.handle)).data.uid == uid;
+      }
+
+      allow create: if isMe(uid) && validUser(incoming());
+      allow update: if isMe(uid) && validUser(incoming())
+        && incoming().createdAt == resource.data.createdAt;
+      allow delete: if false;
+    }
+
+    match /handles/{handle} {
+      allow read: if signedIn();
+      // create on an existing doc is evaluated as update → denied → uniqueness.
+      allow create: if signedIn()
+        && handle.matches('^[a-z0-9_]{3,20}$')
+        && incoming().keys().hasOnly(['uid'])
+        && incoming().uid == me();
+      allow delete: if signedIn() && resource.data.uid == me();
+    }
+
+    match /emails/{email} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create, update: if signedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() == email
+        && incoming().keys().hasOnly(['uid'])
+        && incoming().uid == me();
+    }
+
+    // ---------- friends ----------
+    match /friendRequests/{requestId} {
+      allow read: if signedIn() && (resource.data.from == me() || resource.data.to == me());
+      allow create: if signedIn()
+        && incoming().keys().hasOnly(['from', 'to', 'createdAt'])
+        && incoming().from == me()
+        && incoming().to is string
+        && incoming().to != me()
+        && requestId == me() + '_' + incoming().to
+        && exists(/databases/$(database)/documents/users/$(incoming().to))
+        && !areFriends(me(), incoming().to);
+      allow update: if false;
+      allow delete: if signedIn() && (resource.data.from == me() || resource.data.to == me());
+    }
+
+    match /friendships/{pairId} {
+      allow read: if signedIn() && me() in resource.data.users;
+      // Only the recipient of a pending request can create the friendship.
+      allow create: if signedIn()
+        && incoming().keys().hasOnly(['users', 'createdAt'])
+        && incoming().users is list
+        && incoming().users.size() == 2
+        && incoming().users[0] < incoming().users[1]
+        && pairId == incoming().users[0] + '_' + incoming().users[1]
+        && (
+          (me() == incoming().users[0]
+            && exists(/databases/$(database)/documents/friendRequests/$(incoming().users[1] + '_' + incoming().users[0])))
+          ||
+          (me() == incoming().users[1]
+            && exists(/databases/$(database)/documents/friendRequests/$(incoming().users[0] + '_' + incoming().users[1])))
+        );
+      allow update: if false;
+      allow delete: if signedIn() && me() in resource.data.users;
+    }
+
+    // ---------- trips ----------
+    match /trips/{tripId} {
+      function validTrip(d) {
+        return d.keys().hasOnly(['ownerId', 'name', 'emoji', 'description', 'startDate', 'endDate',
+                                 'visibility', 'memberIds', 'viewerIds', 'placeCount', 'createdAt', 'updatedAt'])
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+          && shortString(d.emoji, 32)
+          && shortString(d.description, 2000)
+          && shortString(d.startDate, 10)
+          && shortString(d.endDate, 10)
+          && d.visibility in ['private', 'friends', 'selected']
+          && d.memberIds is list && d.memberIds.size() <= 30
+          && d.ownerId in d.memberIds
+          && d.viewerIds is list && d.viewerIds.size() <= 100
+          && (d.visibility == 'selected' || d.viewerIds.size() == 0)
+          && d.placeCount is int && d.placeCount >= 0;
+      }
+
+      allow read: if signedIn() && canView(resource.data);
+
+      allow create: if signedIn()
+        && validTrip(incoming())
+        && incoming().ownerId == me()
+        && incoming().placeCount == 0;
+
+      allow update: if signedIn() && validTrip(incoming())
+        && incoming().ownerId == resource.data.ownerId
+        && (
+          // owner: anything
+          resource.data.ownerId == me()
+          // collaborators: plan, but not sharing settings
+          || (isMember(resource.data)
+              && incoming().diff(resource.data).affectedKeys()
+                   .hasOnly(['name', 'emoji', 'description', 'startDate', 'endDate', 'placeCount', 'updatedAt']))
+          // collaborators: leave the trip
+          || (isMember(resource.data)
+              && incoming().diff(resource.data).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
+              && incoming().memberIds == resource.data.memberIds.removeAll([me()]))
+        );
+
+      allow delete: if signedIn() && resource.data.ownerId == me();
+
+      match /places/{placeId} {
+        function validPlace(d) {
+          return d.keys().hasOnly(['name', 'url', 'address', 'lat', 'lng', 'note', 'date', 'time',
+                                   'emoji', 'order', 'likes', 'createdBy', 'createdAt', 'updatedAt'])
+            && d.name is string && d.name.size() > 0 && d.name.size() <= 200
+            && shortString(d.url, 2000)
+            && shortString(d.address, 300)
+            && (d.lat == null || d.lat is number)
+            && (d.lng == null || d.lng is number)
+            && shortString(d.note, 2000)
+            && shortString(d.date, 10)
+            && shortString(d.time, 5)
+            && shortString(d.emoji, 32)
+            && d.order is number
+            && d.likes is list && d.likes.size() <= 100;
+        }
+
+        allow read: if signedIn() && canView(tripData(tripId));
+
+        allow create: if signedIn() && isMember(tripData(tripId))
+          && validPlace(incoming())
+          && incoming().createdBy == me();
+
+        allow update: if signedIn() && validPlace(incoming())
+          && incoming().createdBy == resource.data.createdBy
+          && (
+            isMember(tripData(tripId))
+            // anyone who can see the trip can ❤️ / un-❤️ a place for themselves
+            || (canView(tripData(tripId))
+                && incoming().diff(resource.data).affectedKeys().hasOnly(['likes'])
+                && (
+                  (incoming().likes.removeAll(resource.data.likes) == [me()]
+                    && resource.data.likes.removeAll(incoming().likes).size() == 0)
+                  || (resource.data.likes.removeAll(incoming().likes) == [me()]
+                    && incoming().likes.removeAll(resource.data.likes).size() == 0)
+                ))
+          );
+
+        allow delete: if signedIn() && isMember(tripData(tripId));
+      }
+
+      match /activity/{activityId} {
+        allow read: if signedIn() && canView(tripData(tripId));
+        allow create: if signedIn() && isMember(tripData(tripId))
+          && incoming().keys().hasOnly(['actorId', 'type', 'text', 'emoji', 'createdAt'])
+          && incoming().actorId == me()
+          && shortString(incoming().type, 30)
+          && shortString(incoming().text, 300)
+          && shortString(incoming().emoji, 32);
+        allow update: if false;
+        // owner cleans up when deleting the trip
+        allow delete: if signedIn() && tripData(tripId).ownerId == me();
+      }
+    }
+  }
+}

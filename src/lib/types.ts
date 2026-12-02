@@ -1,0 +1,63 @@
+import type { Timestamp } from "firebase/firestore";
+
+export type Visibility = "private" | "friends" | "selected";
+
+export interface UserProfile {
+  uid: string;
+  displayName: string;
+  nameLower: string;
+  handle: string;
+  photoURL: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface Trip {
+  id: string;
+  ownerId: string;
+  name: string;
+  emoji: string;
+  description: string;
+  startDate: string; // YYYY-MM-DD or ""
+  endDate: string;
+  visibility: Visibility;
+  memberIds: string[];
+  viewerIds: string[];
+  placeCount: number;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface Place {
+  id: string;
+  name: string;
+  url: string;
+  address: string;
+  lat: number | null;
+  lng: number | null;
+  note: string;
+  date: string; // YYYY-MM-DD or ""
+  time: string; // HH:mm or ""
+  emoji: string;
+  order: number;
+  likes: string[];
+  createdBy: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface Activity {
+  id: string;
+  actorId: string;
+  type: string;
+  text: string;
+  emoji: string;
+  createdAt?: Timestamp;
+}
+
+export interface FriendRequest {
+  id: string;
+  from: string;
+  to: string;
+  createdAt?: Timestamp;
+}
