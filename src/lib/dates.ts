@@ -93,7 +93,7 @@ export function countdownLabel(start: string, end: string): string {
     const day = daysBetween(start, today()) + 1;
     return `Day ${day}`;
   }
-  if (phase === "past") return "Memories";
+  if (phase === "past") return "Past";
   const n = daysBetween(today(), start);
   if (n === 1) return "Tomorrow";
   if (n < 14) return `In ${n} days`;

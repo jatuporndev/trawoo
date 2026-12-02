@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Search, X } from "lucide-react";
+import { Pencil, Search, X } from "lucide-react";
 import { ALL_EMOJIS, EMOJI_CATEGORIES } from "@/lib/emoji-data";
 
 const RECENT_KEY = "trawoo:recent-emoji";
@@ -54,7 +54,7 @@ export function EmojiGrid({ onPick, allowClear = false }: { onPick: (e: string) 
       <div className="relative">
         <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
         <input
-          className="field !rounded-full !py-2.5 !pl-10 text-[15px]"
+          className="field !py-2.5 !pl-10"
           placeholder="Search emoji"
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -71,7 +71,7 @@ export function EmojiGrid({ onPick, allowClear = false }: { onPick: (e: string) 
                 setCat(c.id);
                 scroller.current?.scrollTo({ top: 0 });
               }}
-              className={`flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-semibold transition-colors ${
+              className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition-colors ${
                 cat === c.id ? "bg-forest text-cream" : "text-forest hover:bg-sand"
               }`}
             >
@@ -98,13 +98,13 @@ export function EmojiGrid({ onPick, allowClear = false }: { onPick: (e: string) 
             key={e}
             type="button"
             onClick={() => pick(e)}
-            className="grid aspect-square place-items-center rounded-xl text-[1.6rem] transition hover:scale-110 hover:bg-sand active:scale-95"
+            className="grid aspect-square place-items-center rounded-xl text-[1.6rem] transition-colors hover:bg-sand active:bg-sand"
           >
             {e}
           </button>
         ))}
         {list.length === 0 && (
-          <p className="col-span-full py-8 text-center text-sm text-muted">No match — try “beach” or “food”.</p>
+          <p className="col-span-full py-8 text-center text-sm text-muted">No match. Try “beach” or “food”.</p>
         )}
       </div>
     </div>
@@ -129,7 +129,7 @@ export function EmojiField({
   placeholder?: string;
   allowClear?: boolean;
 }) {
-  const dim = size === "lg" ? "h-16 w-16 text-[2.25rem] rounded-[1.35rem]" : "h-12 w-12 text-2xl rounded-2xl";
+  const dim = size === "lg" ? "h-14 w-14 text-[2rem] rounded-2xl" : "h-12 w-12 text-2xl rounded-xl";
   return (
     <motion.button
       type="button"
@@ -143,17 +143,17 @@ export function EmojiField({
       <AnimatePresence mode="popLayout">
         <motion.span
           key={value || "empty"}
-          initial={{ scale: 0.3, rotate: -20, opacity: 0 }}
-          animate={{ scale: 1, rotate: 0, opacity: 1 }}
-          exit={{ scale: 0.3, opacity: 0 }}
-          transition={{ type: "spring", stiffness: 600, damping: 22 }}
+          initial={{ scale: 0.6, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          exit={{ scale: 0.6, opacity: 0 }}
+          transition={{ duration: 0.12 }}
           className={value ? "" : "opacity-40 grayscale"}
         >
           {value || placeholder}
         </motion.span>
       </AnimatePresence>
-      <span className="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-forest text-[10px] text-cream">
-        ✎
+      <span className="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-forest text-cream">
+        <Pencil size={10} strokeWidth={2.5} />
       </span>
     </motion.button>
   );

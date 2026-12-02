@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { motion } from "motion/react";
 import { useAuth } from "@/lib/auth";
 import { Spinner, Wordmark } from "./ui";
 
@@ -22,7 +21,13 @@ const STOPS = [
   { e: "🌃", n: "Shibuya Sky", t: "6:30pm", liked: 4 },
 ];
 
-export function Landing({ headline }: { headline?: string }) {
+const STEPS = [
+  ["Paste a Maps link", "We grab the name and pin."],
+  ["Drag to plan", "Shuffle stops between days."],
+  ["Bring your crew", "Friends edit the same plan in real time."],
+];
+
+export function Landing() {
   const { signIn } = useAuth();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -41,126 +46,67 @@ export function Landing({ headline }: { headline?: string }) {
   };
 
   return (
-    <div className="relative min-h-dvh overflow-hidden">
-      <header className="mx-auto flex max-w-6xl items-center justify-between px-6 pt-6 md:px-10 md:pt-8">
+    <div className="min-h-dvh">
+      <header className="mx-auto flex max-w-5xl items-center justify-between px-6 pt-[max(1.5rem,env(safe-area-inset-top))] md:px-10 md:pt-8">
         <Wordmark size="text-[2rem]" />
-        <button className="btn btn-ghost btn-sm hidden sm:inline-flex" onClick={go}>
+        <button className="btn btn-ghost btn-sm max-sm:!hidden" onClick={go}>
           Sign in
         </button>
       </header>
 
-      <main className="mx-auto grid max-w-6xl items-center gap-12 px-6 pb-16 pt-10 md:grid-cols-[1.1fr_1fr] md:px-10 md:pt-16">
+      <main className="mx-auto grid max-w-5xl items-center gap-10 px-6 pb-12 pt-10 md:grid-cols-[1.1fr_1fr] md:gap-12 md:px-10 md:pt-16">
         <section>
-          <motion.p
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="mb-5 inline-flex items-center gap-2 rounded-full bg-pink-soft px-3.5 py-1.5 text-[13px] font-bold text-pink-deep"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-pink" /> {headline ?? "Trip planning, but social"}
-          </motion.p>
-          <motion.h1
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.05 }}
-            className="font-display text-[3.4rem] font-semibold leading-[0.95] text-forest sm:text-7xl lg:text-[5.5rem]"
-          >
-            Plan trips
-            <br />
-            <span className="font-display-wonk font-medium text-pink">together</span>,
-            <br />
-            not in group chats.
-          </motion.h1>
-          <motion.p
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.12 }}
-            className="mt-6 max-w-md text-lg leading-relaxed text-forest/75"
-          >
+          <h1 className="font-display text-5xl font-semibold leading-[1] text-forest sm:text-6xl lg:text-7xl">
+            Plan trips with your friends.
+          </h1>
+          <p className="mt-5 max-w-md text-lg leading-relaxed text-forest/75">
             Drop in Google Maps links, shape the days, and let your friends pile on.
-          </motion.p>
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.18 }}
-            className="mt-9 flex flex-col items-start gap-3"
-          >
+          </p>
+          <div className="mt-7 flex flex-col gap-3 sm:items-start">
             <button className="btn btn-forest h-14 px-7 text-base" onClick={go} disabled={busy}>
-              {busy ? <Spinner className="h-4 w-4" /> : <span className="grid h-7 w-7 place-items-center rounded-full bg-white"><GoogleG /></span>}
+              {busy ? (
+                <Spinner className="h-4 w-4" />
+              ) : (
+                <span className="grid h-7 w-7 place-items-center rounded-full bg-white">
+                  <GoogleG />
+                </span>
+              )}
               Continue with Google
             </button>
-            {err && <p className="text-sm font-semibold text-pink-deep">{err}</p>}          </motion.div>
+            {err && <p className="text-sm font-semibold text-pink-deep">{err}</p>}
+          </div>
         </section>
 
-        {/* Hero collage */}
-        <section className="relative mx-auto h-[26rem] w-full max-w-md sm:h-[30rem]">
-          <motion.div
-            initial={{ opacity: 0, rotate: -8, y: 30 }}
-            animate={{ opacity: 1, rotate: -5, y: 0 }}
-            transition={{ type: "spring", stiffness: 120, damping: 16, delay: 0.2 }}
-            className="absolute left-0 top-6 w-[78%] rounded-[2rem] bg-forest p-6 text-cream shadow-lift"
-          >
-            <div className="flex items-start justify-between">
-              <span className="text-5xl">🗼</span>
-              <span className="tag bg-pink text-white">In 12 days</span>
-            </div>
-            <h3 className="mt-6 font-display text-3xl font-semibold leading-none">Tokyo, finally</h3>
-            <p className="mt-2 text-sm text-cream/70">Apr 3 – 10 · 14 places</p>
-            <div className="mt-5 flex -space-x-2">
-              {["bg-pink-soft", "bg-butter", "bg-sky", "bg-moss"].map((c, i) => (
-                <span key={c} className={`grid h-8 w-8 place-items-center rounded-full text-sm ring-2 ring-forest ${c}`}>
-                  {["🙂", "😎", "🤓", "🥳"][i]}
+        {/* Sample itinerary */}
+        <section className="card mx-auto w-full max-w-md p-4" aria-hidden>
+          <div className="flex items-center gap-3 border-b border-sand pb-3.5">
+            <span className="grid h-12 w-12 place-items-center rounded-xl bg-sand/60 text-[1.7rem]">🗼</span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-display text-xl font-semibold leading-tight text-forest">Tokyo, finally</span>
+              <span className="text-sm text-muted">Apr 3 – 10 · 14 places</span>
+            </span>
+          </div>
+          <p className="mb-2 mt-3.5 text-[13px] font-semibold text-forest">Day 2 · Sat</p>
+          <div className="flex flex-col gap-2">
+            {STOPS.map((s) => (
+              <div key={s.n} className="flex items-center gap-3 rounded-xl bg-cream px-3 py-2.5">
+                <span className="text-xl">{s.e}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-ink">{s.n}</span>
+                  <span className="text-xs text-muted">{s.t}</span>
                 </span>
-              ))}
-            </div>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, rotate: 8, y: 40 }}
-            animate={{ opacity: 1, rotate: 3, y: 0 }}
-            transition={{ type: "spring", stiffness: 120, damping: 16, delay: 0.35 }}
-            className="absolute bottom-0 right-0 w-[76%] rounded-[1.75rem] bg-paper p-4 shadow-lift ring-1 ring-sand"
-          >
-            <p className="mb-3 px-1 text-[11px] font-bold uppercase tracking-[0.12em] text-forest-3">Day 2 · Sat</p>
-            <div className="flex flex-col gap-2">
-              {STOPS.map((s, i) => (
-                <div key={s.n} className="flex items-center gap-3 rounded-2xl bg-cream px-3 py-2.5">
-                  <span className="text-xl">{s.e}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-ink">{s.n}</span>
-                    <span className="text-xs text-muted">{s.t}</span>
-                  </span>
-                  <span className={`text-xs font-bold ${i === 2 ? "text-pink" : "text-muted"}`}>♥ {s.liked}</span>
-                </div>
-              ))}
-            </div>
-          </motion.div>
-
-          <motion.span
-            className="absolute right-6 top-0 text-5xl"
-            animate={{ y: [0, -10, 0], rotate: [0, 6, 0] }}
-            transition={{ repeat: Infinity, duration: 3.2, ease: "easeInOut" }}
-          >
-            ✈️
-          </motion.span>
-          <motion.span
-            className="absolute bottom-24 left-2 text-4xl"
-            animate={{ y: [0, 8, 0], rotate: [0, -8, 0] }}
-            transition={{ repeat: Infinity, duration: 3.8, ease: "easeInOut" }}
-          >
-            📍
-          </motion.span>
+                <span className="text-xs font-bold text-muted">♥ {s.liked}</span>
+              </div>
+            ))}
+          </div>
         </section>
       </main>
 
-      <footer className="mx-auto max-w-6xl px-6 pb-10 md:px-10">
-        <ol className="grid gap-8 border-t border-forest/15 pt-8 sm:grid-cols-3 sm:gap-10">
-          {[
-            ["Paste a Maps link", "We grab the name and pin."],
-            ["Drag to plan", "Shuffle stops between days."],
-            ["Bring your crew", "Plan together, live."],
-          ].map(([t, b], i) => (
+      <footer className="mx-auto max-w-5xl px-6 pb-10 md:px-10">
+        <ol className="grid gap-6 border-t border-forest/15 pt-8 sm:grid-cols-3 sm:gap-10">
+          {STEPS.map(([t, b], i) => (
             <li key={t} className="flex items-baseline gap-4">
-              <span className="font-display-wonk text-4xl font-medium leading-none text-pink">{i + 1}</span>
+              <span className="w-5 shrink-0 font-display text-3xl font-medium leading-none text-pink">{i + 1}</span>
               <span>
                 <span className="block font-display text-xl font-semibold leading-tight text-forest">{t}</span>
                 <span className="mt-1 block text-[15px] text-forest/60">{b}</span>

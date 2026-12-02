@@ -49,16 +49,16 @@ export function Sheet({
       {open && (
         <div className="fixed inset-0 z-[60] flex items-end justify-center md:items-center md:p-6" role="dialog" aria-modal>
           <motion.div
-            className="absolute inset-0 bg-ink/40 backdrop-blur-[2px]"
+            className="absolute inset-0 bg-ink/40"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
           />
           <motion.div
-            className={`relative flex max-h-[92dvh] w-full flex-col overflow-hidden bg-cream shadow-lift md:max-h-[86dvh] md:rounded-3xl ${
+            className={`relative flex max-h-[92dvh] w-full flex-col overflow-hidden bg-paper shadow-lift md:max-h-[86dvh] md:rounded-2xl ${
               wide ? "md:max-w-2xl" : "md:max-w-lg"
-            } rounded-t-[1.75rem]`}
+            } rounded-t-2xl`}
             initial={desktop ? { opacity: 0, scale: 0.94, y: 12 } : { y: "100%" }}
             animate={desktop ? { opacity: 1, scale: 1, y: 0 } : { y: 0 }}
             exit={desktop ? { opacity: 0, scale: 0.96, y: 8 } : { y: "100%" }}
@@ -83,7 +83,7 @@ export function Sheet({
                 className="flex shrink-0 items-center justify-between gap-3 px-5 pb-2 pt-3 md:px-7 md:pt-6"
                 onPointerDown={(e) => !desktop && drag.start(e)}
               >
-                <h2 className="font-display text-[1.7rem] font-semibold leading-tight text-forest">{title}</h2>
+                <h2 className="font-display text-2xl font-semibold leading-tight text-forest">{title}</h2>
                 <button className="icon-btn -mr-2 shrink-0" onClick={onClose} aria-label="Close">
                   <X size={20} />
                 </button>
@@ -91,7 +91,7 @@ export function Sheet({
             )}
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 md:px-7">{children}</div>
             {footer && (
-              <div className="shrink-0 border-t border-sand bg-cream px-5 pb-safe pt-3 md:px-7 md:pb-5">{footer}</div>
+              <div className="shrink-0 border-t border-sand bg-paper px-5 pb-safe pt-3 md:px-7 md:pb-5">{footer}</div>
             )}
           </motion.div>
         </div>

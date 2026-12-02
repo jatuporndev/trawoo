@@ -58,7 +58,7 @@ export function FriendsScreen() {
       }
     }
     await navigator.clipboard.writeText(inviteUrl);
-    toast({ text: "Invite link copied", emoji: "🔗" });
+    toast({ text: "Invite link copied" });
   };
 
   const sortedFriends = [...friendIds].sort((a, b) =>
@@ -67,15 +67,13 @@ export function FriendsScreen() {
 
   return (
     <div className="mx-auto max-w-3xl px-5 pt-4 md:px-10 md:pt-10">
-      <h1 className="mb-6 font-display text-[2.6rem] font-semibold leading-none text-forest md:text-6xl">
-        Your <span className="font-display-wonk font-medium text-pink">people</span>
-      </h1>
+      <h1 className="mb-4 font-display text-3xl font-semibold leading-none text-forest md:mb-6 md:text-5xl">Friends</h1>
 
       {/* Search */}
       <div className="relative mb-3">
         <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted" />
         <input
-          className="field !rounded-full !py-3.5 !pl-12 !pr-11"
+          className="field !py-3 !pl-12 !pr-11"
           placeholder="Name, @username or email"
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -99,7 +97,7 @@ export function FriendsScreen() {
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
-            className="card mb-8 p-2"
+            className="card mb-8 p-1.5"
           >
             {results.length === 0 && !searching ? (
               <p className="px-3 py-5 text-center text-sm text-muted">
@@ -114,13 +112,12 @@ export function FriendsScreen() {
 
       {/* Invite link */}
       {!results && (
-        <div className="mb-9 flex items-center gap-4 rounded-3xl bg-forest p-4 text-cream sm:p-5">
-          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-cream/10 text-2xl">💌</span>
+        <div className="mb-8 flex items-center gap-3 rounded-2xl bg-sand/60 px-4 py-3">
           <div className="min-w-0 flex-1">
-            <p className="font-display text-lg font-semibold leading-tight">Invite your crew</p>
-            <p className="truncate text-[13px] text-cream/65">Anyone with your link can add you · @{profile?.handle}</p>
+            <p className="text-[15px] font-semibold text-forest">Share your invite link</p>
+            <p className="truncate text-[13px] text-muted">Anyone with the link can add you. You’re @{profile?.handle}.</p>
           </div>
-          <button className="btn btn-pink btn-sm shrink-0" onClick={shareInvite}>
+          <button className="btn btn-forest btn-sm shrink-0" onClick={shareInvite}>
             {typeof navigator !== "undefined" && "share" in navigator ? <Share2 size={15} /> : <Copy size={15} />} Share
           </button>
         </div>
@@ -129,11 +126,11 @@ export function FriendsScreen() {
       {/* Requests */}
       <AnimatePresence initial={false}>
         {incoming.length > 0 && (
-          <motion.section initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="mb-9 overflow-hidden">
-            <h2 className="mb-3 flex items-center gap-2 font-display text-2xl font-semibold text-forest">
+          <motion.section initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="mb-8 overflow-hidden">
+            <h2 className="mb-2.5 flex items-center gap-2 font-display text-xl font-semibold text-forest">
               Requests <span className="tag bg-pink text-white">{incoming.length}</span>
             </h2>
-            <div className="card p-2">
+            <div className="card p-1.5">
               {incoming.map((r) => {
                 const p = profiles.get(r.from);
                 return (
@@ -143,7 +140,7 @@ export function FriendsScreen() {
                     action={
                       <div className="flex gap-1.5">
                         <button
-                          className="icon-btn !h-9 !w-9 bg-sand/60"
+                          className="icon-btn bg-sand/60"
                           aria-label="Decline"
                           onClick={() => removeFriendRequest(r.from, r.to)}
                         >
@@ -153,7 +150,7 @@ export function FriendsScreen() {
                           className="btn btn-pink btn-sm"
                           onClick={async () => {
                             await acceptFriendRequest(user!.uid, r.from);
-                            toast({ text: `You and ${p?.displayName.split(" ")[0] ?? "them"} are friends`, emoji: "🎉" });
+                            toast({ text: `You and ${p?.displayName.split(" ")[0] ?? "them"} are friends` });
                           }}
                         >
                           <Check size={16} /> Accept
@@ -170,8 +167,8 @@ export function FriendsScreen() {
 
       {/* Friends */}
       <section className="mb-9">
-        <h2 className="mb-3 font-display text-2xl font-semibold text-forest">
-          Friends <span className="text-forest/35">{friendIds.length || ""}</span>
+        <h2 className="mb-2.5 font-display text-xl font-semibold text-forest">
+          Your friends <span className="text-forest/35">{friendIds.length || ""}</span>
         </h2>
         {!ready.friends ? (
           <div className="flex flex-col gap-2">
@@ -180,9 +177,9 @@ export function FriendsScreen() {
             ))}
           </div>
         ) : friendIds.length === 0 ? (
-          <EmptyState emoji="👯" title="No friends yet" body="Search above or share your invite link." />
+          <EmptyState title="No friends yet" body="Search above or share your invite link." />
         ) : (
-          <div className="card p-2">
+          <div className="card p-1.5">
             {sortedFriends.map((id) => {
               const p = profiles.get(id);
               if (!p) return <div key={id} className="skeleton m-1 h-14" />;
@@ -205,8 +202,8 @@ export function FriendsScreen() {
 
       {outgoing.length > 0 && (
         <section className="mb-9">
-          <h2 className="mb-3 font-display text-xl font-semibold text-forest/60">Sent</h2>
-          <div className="card p-2">
+          <h2 className="mb-2.5 font-display text-xl font-semibold text-forest">Sent requests</h2>
+          <div className="card p-1.5">
             {outgoing.map((r) => {
               const p = profiles.get(r.to);
               return (

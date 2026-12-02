@@ -18,13 +18,13 @@ import {
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { motion } from "motion/react";
-import { GripVertical, Heart, Navigation, Plus, SquareArrowOutUpRight } from "lucide-react";
+import { GripVertical, Heart, Navigation, Plus } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { savePlaceOrder, toggleLike } from "@/lib/db";
 import { formatTime } from "@/lib/dates";
 import { placeMapsLink, routeLink } from "@/lib/maps";
 import type { Place, UserProfile } from "@/lib/types";
-import { Avatar } from "./ui";
+import { Avatar, GoogleMapsIcon } from "./ui";
 import { useToast } from "./Toast";
 
 export interface DayGroup {
@@ -169,7 +169,7 @@ export function Itinerary({
     setOptimistic(new Map(changes.map((c) => [c.id, { order: c.order, date: c.date }])));
     savePlaceOrder(tripId, changes).catch(() => {
       setOptimistic(new Map());
-      toast({ text: "Couldn't move that. Try again?", emoji: "⚠️" });
+      toast({ text: "Couldn't move that. Try again?" });
     });
   };
 
@@ -213,7 +213,7 @@ export function Itinerary({
 
       <DragOverlay dropAnimation={{ duration: 220, easing: "cubic-bezier(0.22, 1.2, 0.36, 1)" }}>
         {active ? (
-          <div className="rotate-[-1.5deg] scale-[1.03]">
+          <div className="scale-[1.02]">
             <PlaceCardView place={active} index={0} lifted canLike={false} showAuthor={false} profiles={profiles} tripId={tripId} />
           </div>
         ) : null}
@@ -255,11 +255,11 @@ function DayColumn({
   if (!canEdit && places.length === 0) return null;
 
   return (
-    <section>
+    <section id={`day-${group.id}`} className="scroll-mt-36 md:scroll-mt-8">
       {!singleGroup && (
         <header className="mb-3 flex items-end justify-between gap-3">
           <div className="flex items-baseline gap-2.5">
-            <h3 className="font-display text-[1.6rem] font-semibold leading-none text-forest">{group.title}</h3>
+            <h3 className="font-display text-[1.35rem] font-semibold leading-none text-forest">{group.title}</h3>
             <span className="text-sm font-medium text-muted">{group.sub}</span>
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -268,14 +268,14 @@ function DayColumn({
                 href={route}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn btn-ghost btn-sm !h-8 !px-2.5 text-[13px]"
+                className="btn btn-ghost btn-sm !px-2.5 text-[13px]"
                 title="Route this day in Google Maps"
               >
                 <Navigation size={14} /> Route
               </a>
             )}
             {canEdit && (
-              <button className="icon-btn !h-8 !w-8" onClick={onAdd} aria-label={`Add to ${group.title}`}>
+              <button className="icon-btn !h-9 !w-9" onClick={onAdd} aria-label={`Add to ${group.title}`}>
                 <Plus size={18} />
               </button>
             )}
@@ -285,7 +285,7 @@ function DayColumn({
       <SortableContext id={group.id} items={ids} strategy={verticalListSortingStrategy}>
         <div
           ref={setNodeRef}
-          className={`flex min-h-[3.5rem] flex-col gap-2.5 rounded-[1.4rem] transition-colors ${
+          className={`flex min-h-[3.5rem] flex-col gap-2 rounded-2xl transition-colors ${
             isOver || (dragging && ids.length === 0) ? "bg-pink-soft/60 outline-2 outline-dashed outline-pink/40" : ""
           }`}
         >
@@ -294,6 +294,7 @@ function DayColumn({
                 key={p.id}
                 place={p}
                 index={i}
+                last={i === places.length - 1}
                 canEdit={canEdit}
                 canLike={canLike}
                 showAuthor={showAuthors}
@@ -305,7 +306,7 @@ function DayColumn({
           {places.length === 0 && canEdit && !dragging && (
             <button
               onClick={onAdd}
-              className="flex h-14 items-center justify-center gap-2 rounded-[1.4rem] border-2 border-dashed border-sand-deep text-sm font-semibold text-forest/50 transition hover:border-forest/40 hover:text-forest"
+              className="flex h-14 items-center justify-center gap-2 rounded-2xl border-[1.5px] border-dashed border-sand-deep text-sm font-semibold text-forest/50 transition hover:border-forest/40 hover:text-forest"
             >
               <Plus size={16} /> Add a place
             </button>
@@ -319,6 +320,7 @@ function DayColumn({
 function SortablePlace(props: {
   place: Place;
   index: number;
+  last: boolean;
   canEdit: boolean;
   canLike: boolean;
   showAuthor: boolean;
@@ -336,18 +338,33 @@ function SortablePlace(props: {
       style={{ transform: CSS.Transform.toString(transform), transition }}
       {...attributes}
       {...listeners}
-      className={`place-enter touch-manipulation outline-none ${isDragging ? "opacity-30" : ""}`}
+      className={`place-enter flex touch-manipulation outline-none ${isDragging ? "opacity-30" : ""}`}
     >
-      <PlaceCardView
-        place={props.place}
-        index={props.index}
-        canLike={props.canLike}
-        showAuthor={props.showAuthor}
-        profiles={props.profiles}
-        tripId={props.tripId}
-        onOpen={() => props.onOpen(props.place)}
-        draggable={props.canEdit}
-      />
+      {/* Timeline rail: a dot per stop and a line to the next one */}
+      <div className="relative w-2 shrink-0" aria-hidden>
+        <span
+          className={`absolute left-[3px] w-px bg-sand-deep ${props.index === 0 ? "top-[1.6rem]" : "top-0"} ${
+            props.last ? "h-[1.6rem]" : "-bottom-2"
+          } ${props.index === 0 && props.last ? "hidden" : ""}`}
+        />
+        <span
+          className={`absolute left-0 top-[1.35rem] h-[7px] w-[7px] rounded-full ${
+            props.place.time ? "bg-forest" : "bg-paper ring-[1.5px] ring-sand-deep"
+          }`}
+        />
+      </div>
+      <div className="min-w-0 flex-1 pl-3">
+        <PlaceCardView
+          place={props.place}
+          index={props.index}
+          canLike={props.canLike}
+          showAuthor={props.showAuthor}
+          profiles={props.profiles}
+          tripId={props.tripId}
+          onOpen={() => props.onOpen(props.place)}
+          draggable={props.canEdit}
+        />
+      </div>
     </div>
   );
 }
@@ -362,9 +379,11 @@ function PlaceCardView({
   tripId,
   onOpen,
   draggable = false,
+  showTime = true,
 }: {
   place: Place;
   index: number;
+  showTime?: boolean;
   lifted?: boolean;
   canLike: boolean;
   showAuthor: boolean;
@@ -382,8 +401,8 @@ function PlaceCardView({
       role="button"
       tabIndex={-1}
       onClick={onOpen}
-      className={`group relative flex cursor-pointer items-start gap-3 rounded-[1.4rem] bg-paper p-3.5 pr-2.5 ring-1 ring-sand transition-shadow sm:p-4 sm:pr-3 ${
-        lifted ? "cursor-grabbing shadow-lift ring-2 ring-pink" : "hover:shadow-soft"
+      className={`group relative flex cursor-pointer items-start gap-3 rounded-2xl bg-paper p-3 pr-1.5 ring-1 ring-sand sm:p-4 sm:pr-3 ${
+        lifted ? "cursor-grabbing shadow-lift ring-2 ring-pink" : ""
       }`}
     >
       {draggable && (
@@ -393,19 +412,17 @@ function PlaceCardView({
         />
       )}
       <span
-        className={`grid h-11 w-11 shrink-0 place-items-center rounded-2xl ${
-          place.emoji ? "bg-cream text-2xl" : "bg-forest font-display text-lg font-semibold text-cream"
+        className={`grid shrink-0 place-items-center ${
+          place.emoji ? "h-7 w-7 text-[1.4rem]" : "h-7 w-7 rounded-full bg-forest font-display text-sm font-semibold text-cream"
         }`}
       >
         {place.emoji || index + 1}
       </span>
-      <div className="min-w-0 flex-1 pt-0.5">
-        <div className="flex items-center gap-2">
-          <h4 className="truncate text-[15.5px] font-semibold leading-snug text-ink">{place.name}</h4>
-          {place.time && (
-            <span className="tag shrink-0 bg-pink-soft !text-[11px] text-pink-deep">{formatTime(place.time)}</span>
-          )}
-        </div>
+      <div className="min-w-0 flex-1">
+        {showTime && place.time && (
+          <p className="text-[12px] font-semibold leading-none text-pink-deep tabular-nums mb-1">{formatTime(place.time)}</p>
+        )}
+        <h4 className="line-clamp-2 text-[15px] font-semibold leading-snug text-ink">{place.name}</h4>
         {place.address && <p className="truncate text-[13px] text-muted">{place.address}</p>}
         {place.note && <p className="mt-1 line-clamp-2 text-[13.5px] leading-snug text-forest/75">{place.note}</p>}
         {showAuthor && author && (
@@ -420,7 +437,7 @@ function PlaceCardView({
             whileTap={{ scale: 0.75 }}
             disabled={!canLike}
             onClick={() => user && toggleLike(tripId, place, user.uid).catch(() => {})}
-            className={`flex h-9 items-center gap-1 rounded-full px-2 text-[13px] font-bold transition-colors ${
+            className={`flex h-10 min-w-10 items-center justify-center gap-1 rounded-full px-2 text-[13px] font-bold transition-colors ${
               liked ? "text-pink" : "text-forest/40 hover:text-pink"
             }`}
             aria-label={liked ? "Unlike" : "Like"}
@@ -435,11 +452,11 @@ function PlaceCardView({
           href={placeMapsLink(place)}
           target="_blank"
           rel="noopener noreferrer"
-          className="icon-btn !h-9 !w-9 text-forest/60 hover:text-forest"
+          className="icon-btn"
           aria-label="Open in Google Maps"
           title="Open in Google Maps"
         >
-          <SquareArrowOutUpRight size={17} />
+          <GoogleMapsIcon size={19} />
         </a>
       </div>
     </div>

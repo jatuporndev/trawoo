@@ -85,32 +85,32 @@ export function AppShell({ children }: { children: ReactNode }) {
         </aside>
 
         {/* Mobile top bar */}
-        <header className="sticky top-0 z-30 flex items-center justify-between bg-cream/85 px-5 pb-2.5 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-md md:hidden">
-          <Link href="/">
-            <Wordmark size="text-[1.75rem]" />
-          </Link>
-          <Link href="/profile" aria-label="Profile">
-            <Avatar profile={profile} size={34} />
-          </Link>
-        </header>
+        {!path.startsWith("/trips") && (
+          <header className="px-5 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))] md:hidden">
+            <Link href="/">
+              <Wordmark size="text-[1.6rem]" />
+            </Link>
+          </header>
+        )}
 
-        <main className="min-w-0 pb-32 md:pb-16">{children}</main>
+        <main className="min-w-0 pb-24 md:pb-16">{children}</main>
       </div>
 
       {/* Mobile tab bar */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 md:hidden">
-        <div className="mx-auto mb-[max(0.75rem,env(safe-area-inset-bottom))] flex w-[calc(100%-2rem)] max-w-sm items-center justify-between rounded-full bg-forest p-1.5 shadow-lift">
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-sand bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm md:hidden">
+        <div className="mx-auto grid h-16 max-w-md grid-cols-4">
           {NAV.slice(0, 2).map((n) => (
             <TabLink key={n.href} {...n} on={isActive(path, n.href)} badge={n.href === "/friends" ? badge : 0} />
           ))}
-          <motion.button
-            whileTap={{ scale: 0.88 }}
+          <button
             onClick={() => setCreating(true)}
-            className="mx-1 grid h-12 w-12 shrink-0 place-items-center rounded-full bg-pink text-white shadow-[0_6px_18px_-6px_rgba(255,46,126,0.9)]"
-            aria-label="New trip"
+            className="flex flex-col items-center justify-center gap-1 text-[11px] font-semibold text-forest active:opacity-70"
           >
-            <Plus size={24} strokeWidth={2.75} />
-          </motion.button>
+            <span className="grid h-7 w-10 place-items-center rounded-lg bg-pink text-white">
+              <Plus size={18} strokeWidth={2.75} />
+            </span>
+            New
+          </button>
           <TabLink {...NAV[2]} on={isActive(path, NAV[2].href)} badge={0} />
         </div>
       </nav>
@@ -136,22 +136,16 @@ function TabLink({
   return (
     <Link
       href={href}
-      className={`relative flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full text-[13px] font-semibold transition-colors ${
-        on ? "text-forest" : "text-cream/75"
+      aria-current={on ? "page" : undefined}
+      className={`flex flex-col items-center justify-center gap-1 text-[11px] font-semibold active:opacity-70 ${
+        on ? "text-forest" : "text-forest/45"
       }`}
     >
-      {on && (
-        <motion.span
-          layoutId="tab-pill"
-          className="absolute inset-0 rounded-full bg-cream"
-          transition={{ type: "spring", stiffness: 500, damping: 38 }}
-        />
-      )}
-      <Icon size={18} className="relative" />
-      <span className="relative">{label}</span>
-      {badge > 0 && (
-        <span className="absolute right-3 top-2 h-2.5 w-2.5 rounded-full bg-pink ring-2 ring-forest" />
-      )}
+      <span className="relative grid h-7 place-items-center">
+        <Icon size={22} strokeWidth={on ? 2.4 : 2} />
+        {badge > 0 && <span className="absolute -right-1.5 top-0 h-2.5 w-2.5 rounded-full bg-pink ring-2 ring-paper" />}
+      </span>
+      {label}
     </Link>
   );
 }

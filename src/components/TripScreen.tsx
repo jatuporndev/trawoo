@@ -9,6 +9,7 @@ import {
   Copy,
   DoorOpen,
   Link2,
+  MapPin,
   MoreHorizontal,
   Pencil,
   Share2,
@@ -22,7 +23,6 @@ import { deleteTrip, duplicateTrip, leaveTrip, updateTrip, type PlaceInput } fro
 import {
   countdownLabel,
   dayRange,
-  daysBetween,
   formatDay,
   formatRange,
   timeAgo,
@@ -37,7 +37,7 @@ import { PlaceEditor, type DayOption } from "./PlaceEditor";
 import { TripEditor } from "./TripEditor";
 import { ConfirmSheet, Sheet } from "./Sheet";
 import { FriendPicker } from "./FriendPicker";
-import { Avatar, AvatarStack, EmptyState, emojiTileTint, Spinner, VISIBILITY_META } from "./ui";
+import { Avatar, AvatarStack, EmptyState, Spinner, VISIBILITY_META } from "./ui";
 import { useToast } from "./Toast";
 
 type MobileTab = "plan" | "overview" | "activity";
@@ -53,7 +53,6 @@ export function TripScreen({ id }: { id: string }) {
     return (
       <div className="mx-auto max-w-lg px-5 pt-16">
         <EmptyState
-          emoji="🫥"
           title="Trip not found"
           body="It may have been deleted, or it isn't shared with you."
           action={
@@ -106,7 +105,7 @@ function TripView({
     const outside = [...new Set(places.map((p) => p.date).filter((d) => d && !days.includes(d)))].sort();
     outside.forEach((d) => g.push({ id: d, title: formatDay(d), sub: d < (days[0] ?? "") ? "before trip" : "" }));
     if (!g.length) return [{ id: "none", title: "Places", sub: "" }];
-    g.push({ id: "none", title: "Anytime", sub: "ideas & maybes" });
+    g.push({ id: "none", title: "Anytime", sub: "no day set" });
     return g;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trip.startDate, trip.endDate, places]);
@@ -134,17 +133,18 @@ function TripView({
       }
     }
     await navigator.clipboard.writeText(url);
-    toast({ text: "Link copied", emoji: "🔗" });
+    toast({ text: "Link copied" });
   };
 
   const duplicate = async () => {
-    toast({ text: "Copying…", emoji: "✨" });
+    toast({ text: "Copying…" });
     const newId = await duplicateTrip(trip, places, uid);
     router.push(`/trips/${newId}`);
   };
 
   const phase = tripPhase(trip.startDate, trip.endDate);
   const length = tripLength(trip.startDate, trip.endDate);
+  const vis = VISIBILITY_META[trip.visibility];
 
   const overview = (
     <Overview
@@ -159,9 +159,9 @@ function TripView({
   const feed = <ActivityFeed items={activity} profiles={profiles} uid={uid} />;
 
   return (
-    <div className="mx-auto max-w-6xl px-5 pt-2 md:px-10 md:pt-8">
+    <div className="mx-auto max-w-6xl px-5 pt-[max(0.5rem,env(safe-area-inset-top))] md:px-10 md:pt-8">
       {/* Top row */}
-      <div className="mb-5 flex items-center justify-between">
+      <div className="mb-3 flex items-center justify-between">
         <button onClick={() => (history.length > 1 ? router.back() : router.push("/"))} className="icon-btn -ml-2" aria-label="Back">
           <ArrowLeft size={21} />
         </button>
@@ -175,7 +175,7 @@ function TripView({
               isOwner && { label: "Invite friends", Icon: UserPlus, run: () => setInviting(true) },
               { label: "Copy link", Icon: Link2, run: async () => {
                   await navigator.clipboard.writeText(`${window.location.origin}/trips/${trip.id}`);
-                  toast({ text: "Link copied", emoji: "🔗" });
+                  toast({ text: "Link copied" });
                 } },
               { label: isMember ? "Duplicate" : "Save a copy", Icon: Copy, run: duplicate },
               isMember && !isOwner && { label: "Leave trip", Icon: DoorOpen, run: () => setConfirm("leave"), danger: true },
@@ -186,42 +186,35 @@ function TripView({
       </div>
 
       {/* Header */}
-      <motion.header initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mb-6 md:mb-10">
-        <div className="flex items-start gap-4 md:gap-6">
-          <motion.button
-            whileHover={{ rotate: -6, scale: 1.04 }}
-            whileTap={{ scale: 0.92 }}
+      <header className="mb-5 md:mb-8">
+        <div className="flex items-start gap-3.5 md:gap-5">
+          <button
             disabled={!isMember}
             onClick={() => setEditingTrip(true)}
-            className={`grid h-20 w-20 shrink-0 place-items-center rounded-[1.7rem] text-[2.8rem] md:h-28 md:w-28 md:rounded-[2.2rem] md:text-[4rem] ${emojiTileTint(trip.id)}`}
-            aria-label="Change emoji"
+            className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-sand/60 text-[2rem] md:h-20 md:w-20 md:text-[2.75rem]"
+            aria-label="Edit trip"
           >
             {trip.emoji}
-          </motion.button>
-          <div className="min-w-0 flex-1 pt-1">
-            <div className="mb-2 flex flex-wrap items-center gap-1.5">
-              <span className={`tag ${phase === "now" ? "bg-pink text-white" : phase === "upcoming" ? "bg-pink-soft text-pink-deep" : "bg-sand text-forest/70"}`}>
-                {countdownLabel(trip.startDate, trip.endDate)}
-              </span>
-              {(() => {
-                const m = VISIBILITY_META[trip.visibility];
-                return (
-                  <span className="tag bg-moss text-forest">
-                    <m.Icon size={12} strokeWidth={2.5} /> {m.short}
-                  </span>
-                );
-              })()}
-            </div>
-            <h1 className="font-display text-[2.1rem] font-semibold leading-[1.02] text-forest md:text-6xl">{trip.name}</h1>
-            <p className="mt-2 text-[15px] text-muted">
+          </button>
+          <div className="min-w-0 flex-1">
+            <h1 className="font-display text-[1.75rem] font-semibold leading-[1.08] text-forest md:text-5xl">{trip.name}</h1>
+            <p className="mt-1 text-[15px] text-muted">
               {formatRange(trip.startDate, trip.endDate)}
               {length > 0 && ` · ${length} day${length > 1 ? "s" : ""}`}
             </p>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span className={`tag ${phase === "now" ? "bg-pink text-white" : phase === "upcoming" ? "bg-pink-soft text-pink-deep" : "bg-sand text-forest/70"}`}>
+                {countdownLabel(trip.startDate, trip.endDate)}
+              </span>
+              <span className="tag bg-moss text-forest">
+                <vis.Icon size={12} strokeWidth={2.5} /> {vis.short}
+              </span>
+            </div>
           </div>
         </div>
 
-        <div className="mt-5 flex flex-wrap items-center gap-3">
-          <button onClick={() => (isOwner ? setInviting(true) : setTab("overview"))} className="flex items-center gap-2.5 rounded-full py-1 pl-1 pr-3 transition hover:bg-sand/60">
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button onClick={() => (isOwner ? setInviting(true) : setTab("overview"))} className="flex items-center gap-2.5 rounded-lg py-1 pl-1 pr-3 transition hover:bg-cream">
             <AvatarStack ids={trip.memberIds} profiles={profiles} size={30} />
             <span className="text-sm font-semibold text-forest">
               {trip.memberIds.length === 1 ? (isOwner ? "Just you" : owner?.displayName) : `${trip.memberIds.length} planning`}
@@ -232,39 +225,37 @@ function TripView({
               <UserPlus size={15} /> Invite
             </button>
           )}
-          {!isMember && owner && (
-            <span className="text-sm text-muted">
-              Shared by <span className="font-semibold text-forest">{owner.displayName}</span>
-            </span>
-          )}
         </div>
-      </motion.header>
+      </header>
 
       {/* Viewer banner */}
       {!isMember && (
-        <div className="mb-6 flex items-center gap-3 rounded-2xl bg-butter/70 px-4 py-3">
-          <span className="text-xl">👀</span>
-          <p className="flex-1 text-sm font-medium text-forest">Like what you see? Make it yours.</p>
-          <button className="btn btn-forest btn-sm" onClick={duplicate}>
+        <div className="mb-5 flex items-center gap-3 rounded-2xl bg-sand/60 px-4 py-3">
+          <p className="flex-1 text-sm text-forest">
+            {owner ? `${owner.displayName.split(" ")[0]} shared this trip with you.` : "This trip was shared with you."} You can view it or save
+            your own copy.
+          </p>
+          <button className="btn btn-forest btn-sm shrink-0" onClick={duplicate}>
             <Copy size={15} /> Save a copy
           </button>
         </div>
       )}
 
       {/* Mobile tabs */}
-      <div className="sticky top-[3.6rem] z-20 -mx-5 mb-5 bg-cream/90 px-5 py-2 backdrop-blur-md md:hidden">
-        <div className="grid grid-cols-3 rounded-full bg-sand/70 p-1">
+      <div className="sticky top-0 z-20 -mx-5 mb-4 bg-paper/95 px-5 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur-sm md:hidden">
+        <div className="grid grid-cols-3 rounded-xl bg-cream p-1">
           {(["plan", "overview", "activity"] as MobileTab[]).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
-              className={`relative h-9 rounded-full text-[13.5px] font-semibold capitalize transition-colors ${tab === t ? "text-cream" : "text-forest"}`}
+              className={`relative h-9 rounded-lg text-sm font-semibold capitalize transition-colors ${tab === t ? "text-cream" : "text-forest"}`}
             >
-              {tab === t && <motion.span layoutId="trip-tab" className="absolute inset-0 rounded-full bg-forest" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
+              {tab === t && <motion.span layoutId="trip-tab" className="absolute inset-0 rounded-lg bg-forest" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
               <span className="relative">{t}</span>
             </button>
           ))}
         </div>
+        {tab === "plan" && groups.length > 1 && places.length > 0 && <DayChips groups={groups} />}
       </div>
 
       <div className="md:grid md:grid-cols-[minmax(0,1fr)_20rem] md:gap-10 lg:grid-cols-[minmax(0,1fr)_22rem]">
@@ -274,16 +265,15 @@ function TripView({
           {!placesLoaded ? (
             <div className="flex flex-col gap-3">
               {[0, 1, 2].map((i) => (
-                <div key={i} className="skeleton h-[4.5rem] !rounded-[1.4rem]" />
+                <div key={i} className="skeleton h-[4.5rem]" />
               ))}
             </div>
           ) : places.length === 0 && !isMember ? (
-            <EmptyState emoji="🗺️" title="Nothing planned yet" body="Check back soon." />
+            <EmptyState title="Nothing planned yet" />
           ) : places.length === 0 && days.length === 0 ? (
             <EmptyState
-              emoji="📍"
               title="Add your first place"
-              body="Paste a Google Maps link above, or just type a name."
+              body="Paste a Google Maps link above, or type a name."
             />
           ) : (
             <Itinerary
@@ -331,7 +321,7 @@ function TripView({
         onConfirm={async () => {
           router.push("/");
           await deleteTrip(trip.id);
-          toast({ text: "Trip deleted", emoji: "🗑️" });
+          toast({ text: "Trip deleted" });
         }}
       />
       <ConfirmSheet
@@ -343,9 +333,59 @@ function TripView({
         onConfirm={async () => {
           await leaveTrip(trip, uid);
           router.push("/");
-          toast({ text: "You left the trip", emoji: "👋" });
+          toast({ text: "You left the trip" });
         }}
       />
+    </div>
+  );
+}
+
+// ---------- Day chips (mobile) ----------
+function DayChips({ groups }: { groups: DayGroup[] }) {
+  const [active, setActive] = useState(groups[0]?.id);
+  const strip = useRef<HTMLDivElement>(null);
+
+  // Highlight the day whose section is under the sticky header.
+  useEffect(() => {
+    const onScroll = () => {
+      let current = groups[0]?.id;
+      for (const g of groups) {
+        const el = document.getElementById(`day-${g.id}`);
+        if (el && el.getBoundingClientRect().top < 160) current = g.id;
+      }
+      setActive(current);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [groups]);
+
+  // Keep the highlighted chip in view.
+  useEffect(() => {
+    const chip = strip.current?.querySelector<HTMLElement>(`[data-day="${active}"]`);
+    chip?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active]);
+
+  return (
+    <div ref={strip} className="scrollbar-none -mx-5 mt-2 flex gap-1.5 overflow-x-auto px-5">
+      {groups.map((g) => {
+        const on = active === g.id;
+        return (
+          <button
+            key={g.id}
+            data-day={g.id}
+            onClick={() => document.getElementById(`day-${g.id}`)?.scrollIntoView({ behavior: "smooth" })}
+            className={`flex h-11 shrink-0 flex-col items-center justify-center rounded-xl px-3 leading-tight transition-colors ${
+              on ? "bg-forest text-cream" : "bg-paper text-forest ring-1 ring-sand"
+            }`}
+          >
+            <span className="text-[13px] font-semibold">{g.title}</span>
+            {g.sub && g.id !== "none" && (
+              <span className={`text-[10.5px] ${on ? "text-cream/70" : "text-muted"}`}>{g.sub.replace(/^\w+, /, "")}</span>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -374,7 +414,7 @@ function AddPlaceBar({ onResolved }: { onResolved: (p: Partial<PlaceInput>) => v
       }
     }
     if (url) {
-      toast({ text: "Only Google Maps links for now", emoji: "🗺️" });
+      toast({ text: "Only Google Maps links for now" });
       return;
     }
     setValue("");
@@ -387,11 +427,11 @@ function AddPlaceBar({ onResolved }: { onResolved: (p: Partial<PlaceInput>) => v
         e.preventDefault();
         submit();
       }}
-      className="mb-7 flex items-center gap-2 rounded-full bg-paper p-1.5 pl-5 shadow-soft ring-1 ring-sand focus-within:ring-2 focus-within:ring-forest"
+      className="mb-6 flex items-center gap-2 rounded-xl bg-cream p-1.5 pl-3.5 focus-within:bg-paper focus-within:ring-2 focus-within:ring-forest"
     >
-      <span className="text-lg">📍</span>
+      <MapPin size={18} className="shrink-0 text-muted" />
       <input
-        className="min-w-0 flex-1 bg-transparent py-2 text-[15px] outline-none placeholder:text-[#9aa49c]"
+        className="min-w-0 flex-1 bg-transparent py-2 text-base outline-none placeholder:text-[#9aa49c]"
         placeholder="Paste a Maps link or type a place"
         value={value}
         onChange={(e) => setValue(e.target.value)}
@@ -432,61 +472,27 @@ function Overview({
   const phase = tripPhase(trip.startDate, trip.endDate);
   const vis = VISIBILITY_META[trip.visibility];
   const todays = phase === "now" ? places.filter((p) => p.date === today()) : [];
-  const countdown = phase === "upcoming" ? daysBetween(today(), trip.startDate) : null;
 
   return (
-    <section className="card overflow-hidden">
-      {countdown !== null && (
-        <div className="flex items-center justify-between bg-forest px-5 py-4 text-cream">
-          <span className="text-sm font-semibold text-cream/80">Takeoff in</span>
-          <span className="font-display text-3xl font-semibold">
-            {countdown}
-            <span className="ml-1 text-base font-normal text-cream/70">day{countdown === 1 ? "" : "s"}</span>
-          </span>
-        </div>
-      )}
+    <section className="card flex flex-col gap-5 p-5">
       {phase === "now" && (
-        <div className="bg-pink px-5 py-4 text-white">
-          <p className="text-sm font-semibold text-white/85">Today’s plan</p>
-          <p className="mt-0.5 font-display text-xl font-semibold leading-tight">
-            {todays.length ? todays.map((p) => `${p.emoji || "📍"} ${p.name}`).slice(0, 3).join(" → ") : "Free day ✨"}
+        <div>
+          <span className="label">Today</span>
+          <p className="text-[15px] font-semibold leading-snug text-ink">
+            {todays.length
+              ? todays.slice(0, 3).map((p) => p.name).join(", ") + (todays.length > 3 ? ` and ${todays.length - 3} more` : "")
+              : "Nothing scheduled today"}
           </p>
         </div>
       )}
-      <div className="grid grid-cols-3 divide-x divide-sand border-b border-sand">
-        {[
-          [length || "—", length === 1 ? "day" : "days"],
-          [places.length, places.length === 1 ? "place" : "places"],
-          [trip.memberIds.length, trip.memberIds.length === 1 ? "planner" : "planners"],
-        ].map(([n, l]) => (
-          <div key={String(l)} className="px-3 py-4 text-center">
-            <div className="font-display text-[1.75rem] font-semibold leading-none text-forest">{n}</div>
-            <div className="mt-1 text-xs font-semibold text-muted">{l}</div>
-          </div>
-        ))}
-      </div>
 
-      <div className="flex flex-col gap-5 p-5">
-        {trip.description && <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-forest/85">{trip.description}</p>}
+      {trip.description && <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-forest/85">{trip.description}</p>}
 
-        {places.length > 0 && length > 0 && (
-          <div>
-            <div className="mb-1.5 flex justify-between text-xs font-semibold text-muted">
-              <span>Scheduled</span>
-              <span>
-                {scheduled}/{places.length}
-              </span>
-            </div>
-            <div className="h-2 overflow-hidden rounded-full bg-sand">
-              <motion.div
-                className="h-full rounded-full bg-pink"
-                initial={{ width: 0 }}
-                animate={{ width: `${(scheduled / places.length) * 100}%` }}
-                transition={{ type: "spring", stiffness: 80, damping: 20 }}
-              />
-            </div>
-          </div>
-        )}
+      {places.length > 0 && length > 0 && (
+        <p className="text-sm text-muted">
+          {scheduled} of {places.length} {places.length === 1 ? "place has" : "places have"} a day.
+        </p>
+      )}
 
         <div>
           <div className="mb-2 flex items-center justify-between">
@@ -524,7 +530,6 @@ function Overview({
             </button>
           )}
         </div>
-      </div>
     </section>
   );
 }
@@ -533,23 +538,16 @@ function Overview({
 function ActivityFeed({ items, profiles, uid }: { items: Activity[]; profiles: Map<string, UserProfile>; uid: string }) {
   return (
     <section>
-      <h3 className="mb-3 font-display text-2xl font-semibold text-forest">Activity</h3>
+      <h3 className="mb-3 font-display text-xl font-semibold text-forest">Activity</h3>
       {items.length === 0 ? (
         <p className="text-sm text-muted">Changes from the crew show up here.</p>
       ) : (
         <ol className="relative flex flex-col gap-4 before:absolute before:bottom-2 before:left-[15px] before:top-2 before:w-px before:bg-sand-deep">
-          <AnimatePresence initial={false}>
             {items.map((a) => {
               const p = profiles.get(a.actorId);
               const name = a.actorId === uid ? "You" : (p?.displayName.split(" ")[0] ?? "Someone");
               return (
-                <motion.li
-                  key={a.id}
-                  layout
-                  initial={{ opacity: 0, x: -8 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  className="relative flex items-start gap-3"
-                >
+                <li key={a.id} className="relative flex items-start gap-3">
                   <span className="relative">
                     <Avatar profile={p ?? { uid: a.actorId, displayName: "", photoURL: "" }} size={31} ring />
                     {a.emoji && (
@@ -562,10 +560,9 @@ function ActivityFeed({ items, profiles, uid }: { items: Activity[]; profiles: M
                     <span className="font-semibold text-ink">{name}</span> {a.text}
                     <span className="ml-1.5 text-xs text-muted">{timeAgo(a.createdAt?.toDate())}</span>
                   </p>
-                </motion.li>
+                </li>
               );
             })}
-          </AnimatePresence>
         </ol>
       )}
     </section>
@@ -598,10 +595,10 @@ function InviteSheet({ open, onClose, trip, uid }: { open: boolean; onClose: () 
         viewerIds: trip.viewerIds,
         memberIds: selected,
       });
-      toast({ text: "Crew updated", emoji: "💌" });
+      toast({ text: "Crew updated" });
       onClose();
     } catch {
-      toast({ text: "Couldn't update the crew", emoji: "⚠️" });
+      toast({ text: "Couldn't update the crew" });
     } finally {
       setBusy(false);
     }
@@ -666,7 +663,7 @@ function TripMenu({ items }: { items: MenuItem[] }) {
                     setOpen(false);
                     item.run();
                   }}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14.5px] font-semibold transition-colors hover:bg-cream ${
+                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-[15px] font-semibold transition-colors hover:bg-cream ${
                     item.danger ? "text-pink-deep" : "text-forest"
                   }`}
                 >
@@ -685,7 +682,7 @@ function TripSkeleton() {
   return (
     <div className="mx-auto max-w-6xl px-5 pt-14 md:px-10 md:pt-20">
       <div className="flex gap-5">
-        <div className="skeleton h-20 w-20 !rounded-[1.7rem] md:h-28 md:w-28" />
+        <div className="skeleton h-14 w-14 md:h-20 md:w-20" />
         <div className="flex flex-1 flex-col gap-3 pt-2">
           <div className="skeleton h-5 w-24" />
           <div className="skeleton h-10 w-3/4" />
@@ -694,7 +691,7 @@ function TripSkeleton() {
       </div>
       <div className="mt-10 flex flex-col gap-3 md:w-2/3">
         {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="skeleton h-[4.5rem] !rounded-[1.4rem]" />
+          <div key={i} className="skeleton h-[4.5rem]" />
         ))}
       </div>
     </div>

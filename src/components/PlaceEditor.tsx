@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ExternalLink, Link2, Trash2 } from "lucide-react";
+import { Check, Link2, Trash2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { addPlace, deletePlace, updatePlace, type PlaceInput } from "@/lib/db";
 import { isMapsUrl, placeMapsLink, resolvePlaceInput } from "@/lib/maps";
@@ -11,7 +11,7 @@ import { formatDay, formatTime } from "@/lib/dates";
 import type { Place } from "@/lib/types";
 import { Sheet } from "./Sheet";
 import { EmojiField, EmojiPanel } from "./EmojiPicker";
-import { Spinner } from "./ui";
+import { GoogleMapsIcon, Spinner } from "./ui";
 import { useToast } from "./Toast";
 
 export interface DayOption {
@@ -129,15 +129,15 @@ export function PlaceEditor({
     try {
       if (place) {
         await updatePlace(tripId, place.id, user.uid, form);
-        toast({ text: "Updated", emoji: form.emoji || "📍" });
+        toast({ text: "Updated" });
       } else {
         await addPlace(tripId, user.uid, form, nextOrder(form.date));
-        toast({ text: `Added ${form.name}`, emoji: form.emoji || "📍" });
+        toast({ text: `Added ${form.name}` });
       }
       onClose();
     } catch (e) {
       console.error(e);
-      toast({ text: "Couldn't save. Try again?", emoji: "⚠️" });
+      toast({ text: "Couldn't save. Try again?" });
       setBusy(false);
     }
   };
@@ -147,10 +147,10 @@ export function PlaceEditor({
     setBusy(true);
     try {
       await deletePlace(tripId, place, user.uid);
-      toast({ text: `Removed ${place.name}`, emoji: "🗑️" });
+      toast({ text: `Removed ${place.name}` });
       onClose();
     } catch {
-      toast({ text: "Couldn't remove it", emoji: "⚠️" });
+      toast({ text: "Couldn't remove it" });
       setBusy(false);
     }
   };
@@ -167,8 +167,8 @@ export function PlaceEditor({
           )}
           {place.address && <p className="text-[15px] text-muted">{place.address}</p>}
           {place.note && <p className="whitespace-pre-wrap rounded-2xl bg-paper p-4 text-[15px] leading-relaxed shadow-[inset_0_0_0_1px_var(--color-sand)]">{place.note}</p>}
-          <a href={placeMapsLink(place)} target="_blank" rel="noopener noreferrer" className="btn btn-forest">
-            <ExternalLink size={17} /> Open in Google Maps
+          <a href={placeMapsLink(place)} target="_blank" rel="noopener noreferrer" className="btn btn-outline">
+            <GoogleMapsIcon size={18} /> Open in Google Maps
           </a>
         </div>
       </Sheet>

@@ -28,14 +28,14 @@ export function FriendButton({ uid, name, size = "sm" }: { uid: string; name: st
 
   if (!user || status === "me") return null;
 
-  const run = async (fn: () => Promise<unknown>, ok: string, emoji: string) => {
+  const run = async (fn: () => Promise<unknown>, ok: string) => {
     setBusy(true);
     try {
       await fn();
-      toast({ text: ok, emoji });
+      toast({ text: ok });
     } catch (e) {
       console.error(e);
-      toast({ text: "Something went wrong", emoji: "⚠️" });
+      toast({ text: "Something went wrong" });
     } finally {
       setBusy(false);
     }
@@ -53,7 +53,7 @@ export function FriendButton({ uid, name, size = "sm" }: { uid: string; name: st
       <button
         className={`btn ${sz} btn-outline`}
         disabled={busy}
-        onClick={() => run(() => removeFriendRequest(user.uid, uid), "Request canceled", "↩️")}
+        onClick={() => run(() => removeFriendRequest(user.uid, uid), "Request canceled")}
       >
         <Clock size={15} /> Requested
       </button>
@@ -64,7 +64,7 @@ export function FriendButton({ uid, name, size = "sm" }: { uid: string; name: st
       <button
         className={`btn ${sz} btn-pink`}
         disabled={busy}
-        onClick={() => run(() => acceptFriendRequest(user.uid, uid), `You and ${name.split(" ")[0]} are friends`, "🎉")}
+        onClick={() => run(() => acceptFriendRequest(user.uid, uid), `You and ${name.split(" ")[0]} are friends`)}
       >
         <Check size={16} /> Accept
       </button>
@@ -78,10 +78,9 @@ export function FriendButton({ uid, name, size = "sm" }: { uid: string; name: st
         run(
           async () => {
             const r = await sendFriendRequest(user.uid, uid);
-            if (r === "accepted") toast({ text: "They’d already asked — you’re friends!", emoji: "🎉" });
+            if (r === "accepted") toast({ text: "They’d already sent you a request, so you’re now friends" });
           },
           "Request sent",
-          "💌",
         )
       }
     >

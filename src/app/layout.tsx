@@ -18,14 +18,14 @@ const dmSans = DM_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "trawoo! — plan trips with friends",
-  description: "Plan trips together. Drop in Google Maps links, shape the days, share with your people.",
+  title: "trawoo! · Plan trips with friends",
+  description: "Plan trips with friends. Add places from Google Maps, sort them into days, and edit the plan together.",
   applicationName: "trawoo!",
   appleWebApp: { capable: true, title: "trawoo!", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#f6f0e4",
+  themeColor: "#ffffff",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
