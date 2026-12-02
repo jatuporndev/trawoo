@@ -155,21 +155,21 @@ export function Landing({ headline }: { headline?: string }) {
       </main>
 
       <footer className="mx-auto max-w-6xl px-6 pb-10 md:px-10">
-        <div className="grid gap-3 sm:grid-cols-3">
+        <ol className="grid gap-8 border-t border-forest/15 pt-8 sm:grid-cols-3 sm:gap-10">
           {[
-            ["🔗", "Paste a Maps link", "We grab the name and pin."],
-            ["🗓️", "Drag to plan", "Shuffle stops between days."],
-            ["💌", "Bring your crew", "Plan together, live."],
-          ].map(([e, t, b]) => (
-            <div key={t} className="flex items-center gap-4 rounded-3xl bg-paper/70 p-4 ring-1 ring-sand">
-              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-moss text-2xl">{e}</span>
+            ["Paste a Maps link", "We grab the name and pin."],
+            ["Drag to plan", "Shuffle stops between days."],
+            ["Bring your crew", "Plan together, live."],
+          ].map(([t, b], i) => (
+            <li key={t} className="flex items-baseline gap-4">
+              <span className="font-display-wonk text-4xl font-medium leading-none text-pink">{i + 1}</span>
               <span>
-                <span className="block font-display text-lg font-semibold text-forest">{t}</span>
-                <span className="text-sm text-muted">{b}</span>
+                <span className="block font-display text-xl font-semibold leading-tight text-forest">{t}</span>
+                <span className="mt-1 block text-[15px] text-forest/60">{b}</span>
               </span>
-            </div>
+            </li>
           ))}
-        </div>
+        </ol>
       </footer>
     </div>
   );
