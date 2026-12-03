@@ -46,6 +46,15 @@ export interface Place {
   updatedAt?: Timestamp;
 }
 
+export interface Expense {
+  id: string;
+  amount: number; // baht
+  label: string;
+  placeId: string; // "" = not tied to a place (tolls, fuel…)
+  createdBy: string;
+  createdAt?: Timestamp;
+}
+
 export interface Activity {
   id: string;
   actorId: string;

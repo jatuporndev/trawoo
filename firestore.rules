@@ -11,6 +11,7 @@ rules_version = '2';
 //   trips/{tripId}                trip + visibility
 //   trips/{tripId}/places/{id}    itinerary stops
 //   trips/{tripId}/activity/{id}  append-only timeline
+//   trips/{tripId}/expenses/{id}  costs in baht, per place or general (placeId "")
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -194,6 +195,25 @@ service cloud.firestore {
                 ))
           );
 
+        allow delete: if signedIn() && isMember(tripData(tripId));
+      }
+
+      match /expenses/{expenseId} {
+        function validExpense(d) {
+          return d.keys().hasOnly(['amount', 'label', 'placeId', 'createdBy', 'createdAt'])
+            && d.amount is number && d.amount > 0 && d.amount < 1000000000
+            && shortString(d.label, 100)
+            && shortString(d.placeId, 100);
+        }
+
+        // anyone who can see the trip sees its costs
+        allow read: if signedIn() && canView(tripData(tripId));
+        allow create: if signedIn() && isMember(tripData(tripId))
+          && validExpense(incoming())
+          && incoming().createdBy == me();
+        allow update: if signedIn() && isMember(tripData(tripId))
+          && validExpense(incoming())
+          && incoming().createdBy == resource.data.createdBy;
         allow delete: if signedIn() && isMember(tripData(tripId));
       }
 

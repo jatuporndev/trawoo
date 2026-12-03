@@ -18,13 +18,13 @@ import {
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { motion } from "motion/react";
-import { GripVertical, Heart, Navigation, Plus } from "lucide-react";
+import { GripVertical, Heart, Navigation, Plus, Wallet } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { savePlaceOrder, toggleLike } from "@/lib/db";
+import { formatBaht, savePlaceOrder, toggleLike } from "@/lib/db";
 import { formatTime } from "@/lib/dates";
 import { placeMapsLink, routeLink } from "@/lib/maps";
 import type { Place, UserProfile } from "@/lib/types";
-import { Avatar, GoogleMapsIcon } from "./ui";
+import { GoogleMapsIcon } from "./ui";
 import { useToast } from "./Toast";
 
 export interface DayGroup {
@@ -53,20 +53,22 @@ export function Itinerary({
   groups,
   canEdit,
   canLike,
-  showAuthors,
   profiles,
   onOpen,
   onAdd,
+  costs,
+  onCosts,
 }: {
   tripId: string;
   places: Place[];
   groups: DayGroup[];
   canEdit: boolean;
   canLike: boolean;
-  showAuthors: boolean;
   profiles: Map<string, UserProfile>;
   onOpen: (p: Place) => void;
   onAdd: (date: string) => void;
+  costs: Map<string, number>;
+  onCosts: (p: Place) => void;
 }) {
   const toast = useToast();
   const [optimistic, setOptimistic] = useState<Map<string, { order: number; date: string }>>(new Map());
@@ -199,11 +201,12 @@ export function Itinerary({
               places={dayPlaces}
               canEdit={canEdit}
               canLike={canLike}
-              showAuthors={showAuthors}
               profiles={profiles}
               tripId={tripId}
               onOpen={onOpen}
               onAdd={() => onAdd(g.id === NONE ? "" : g.id)}
+              costs={costs}
+              onCosts={onCosts}
               dragging={!!activeId}
               singleGroup={groups.length === 1}
             />
@@ -214,7 +217,7 @@ export function Itinerary({
       <DragOverlay dropAnimation={{ duration: 220, easing: "cubic-bezier(0.22, 1.2, 0.36, 1)" }}>
         {active ? (
           <div className="scale-[1.02]">
-            <PlaceCardView place={active} index={0} lifted canLike={false} showAuthor={false} profiles={profiles} tripId={tripId} />
+            <PlaceCardView place={active} index={0} lifted canLike={false} profiles={profiles} tripId={tripId} cost={costs.get(active.id) ?? 0} />
           </div>
         ) : null}
       </DragOverlay>
@@ -228,26 +231,28 @@ function DayColumn({
   places,
   canEdit,
   canLike,
-  showAuthors,
   profiles,
   tripId,
   onOpen,
   onAdd,
   dragging,
   singleGroup,
+  costs,
+  onCosts,
 }: {
   group: DayGroup;
   ids: string[];
   places: Place[];
   canEdit: boolean;
   canLike: boolean;
-  showAuthors: boolean;
   profiles: Map<string, UserProfile>;
   tripId: string;
   onOpen: (p: Place) => void;
   onAdd: () => void;
   dragging: boolean;
   singleGroup: boolean;
+  costs: Map<string, number>;
+  onCosts: (p: Place) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: group.id, disabled: !canEdit });
   const route = routeLink(places);
@@ -297,10 +302,11 @@ function DayColumn({
                 last={i === places.length - 1}
                 canEdit={canEdit}
                 canLike={canLike}
-                showAuthor={showAuthors}
                 profiles={profiles}
                 tripId={tripId}
                 onOpen={onOpen}
+                cost={costs.get(p.id) ?? 0}
+                onCosts={onCosts}
               />
             ))}
           {places.length === 0 && canEdit && !dragging && (
@@ -323,10 +329,11 @@ function SortablePlace(props: {
   last: boolean;
   canEdit: boolean;
   canLike: boolean;
-  showAuthor: boolean;
   profiles: Map<string, UserProfile>;
   tripId: string;
   onOpen: (p: Place) => void;
+  cost: number;
+  onCosts: (p: Place) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: props.place.id,
@@ -358,11 +365,13 @@ function SortablePlace(props: {
           place={props.place}
           index={props.index}
           canLike={props.canLike}
-          showAuthor={props.showAuthor}
           profiles={props.profiles}
           tripId={props.tripId}
           onOpen={() => props.onOpen(props.place)}
           draggable={props.canEdit}
+          cost={props.cost}
+          canSpend={props.canEdit}
+          onCosts={() => props.onCosts(props.place)}
         />
       </div>
     </div>
@@ -374,27 +383,30 @@ function PlaceCardView({
   index,
   lifted = false,
   canLike,
-  showAuthor,
   profiles,
   tripId,
   onOpen,
   draggable = false,
   showTime = true,
+  cost = 0,
+  canSpend = false,
+  onCosts,
 }: {
   place: Place;
   index: number;
   showTime?: boolean;
   lifted?: boolean;
   canLike: boolean;
-  showAuthor: boolean;
   profiles: Map<string, UserProfile>;
   tripId: string;
   onOpen?: () => void;
   draggable?: boolean;
+  cost?: number;
+  canSpend?: boolean;
+  onCosts?: () => void;
 }) {
   const { user } = useAuth();
   const liked = !!user && place.likes.includes(user.uid);
-  const author = profiles.get(place.createdBy);
 
   return (
     <div
@@ -425,13 +437,24 @@ function PlaceCardView({
         <h4 className="line-clamp-2 text-[15px] font-semibold leading-snug text-ink">{place.name}</h4>
         {place.address && <p className="truncate text-[13px] text-muted">{place.address}</p>}
         {place.note && <p className="mt-1 line-clamp-2 text-[13.5px] leading-snug text-forest/75">{place.note}</p>}
-        {showAuthor && author && (
-          <span className="mt-2 inline-flex items-center gap-1.5 text-[11.5px] font-medium text-muted">
-            <Avatar profile={author} size={16} /> {author.displayName.split(" ")[0]}
-          </span>
-        )}
+        <p className={`mt-1 text-[12px] tabular-nums ${cost > 0 ? "font-semibold text-forest" : "font-medium text-muted"}`}>
+          {formatBaht(cost)}
+        </p>
       </div>
       <div className="flex shrink-0 items-center" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+        {(cost > 0 || canSpend) && (
+          <button
+            type="button"
+            onClick={onCosts}
+            className={`grid h-10 w-10 place-items-center rounded-full transition-colors ${
+              cost > 0 ? "text-forest" : "text-forest/40 hover:text-forest"
+            }`}
+            aria-label={cost > 0 ? `Costs: ${formatBaht(cost)}` : "Add a cost"}
+            title={cost > 0 ? "Costs" : "Add a cost"}
+          >
+            <Wallet size={17} strokeWidth={2.25} />
+          </button>
+        )}
         {(canLike || place.likes.length > 0) && (
           <motion.button
             whileTap={{ scale: 0.75 }}

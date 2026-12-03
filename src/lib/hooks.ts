@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "./firebase";
-import { asPlace, asTrip, cachedProfile, fetchProfiles, qActivity, qPlaces } from "./db";
-import type { Activity, Place, Trip, UserProfile } from "./types";
+import { asExpense, asPlace, asTrip, cachedProfile, fetchProfiles, qActivity, qExpenses, qPlaces } from "./db";
+import type { Activity, Expense, Place, Trip, UserProfile } from "./types";
 
 export function useProfiles(ids: string[]): Map<string, UserProfile> {
   const key = [...new Set(ids)].filter(Boolean).sort().join(",");
@@ -80,6 +80,19 @@ export function usePlaces(tripId: string, enabled: boolean) {
     );
   }, [tripId, enabled]);
   return { places, loaded };
+}
+
+export function useExpenses(tripId: string, enabled: boolean) {
+  const [items, setItems] = useState<Expense[]>([]);
+  useEffect(() => {
+    if (!enabled) return;
+    return onSnapshot(
+      qExpenses(tripId),
+      (s) => setItems(s.docs.map(asExpense)),
+      () => {},
+    );
+  }, [tripId, enabled]);
+  return items;
 }
 
 export function useActivity(tripId: string, enabled: boolean) {

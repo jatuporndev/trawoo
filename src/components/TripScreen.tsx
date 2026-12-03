@@ -18,8 +18,8 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useSocial } from "@/lib/social";
-import { useActivity, usePlaces, useProfiles, useTrip } from "@/lib/hooks";
-import { deleteTrip, duplicateTrip, leaveTrip, updateTrip, type PlaceInput } from "@/lib/db";
+import { useActivity, useExpenses, usePlaces, useProfiles, useTrip } from "@/lib/hooks";
+import { deleteTrip, duplicateTrip, formatBaht, leaveTrip, updateTrip, type PlaceInput } from "@/lib/db";
 import {
   countdownLabel,
   dayRange,
@@ -31,10 +31,11 @@ import {
   tripPhase,
 } from "@/lib/dates";
 import { extractUrl, isMapsUrl, resolvePlaceInput } from "@/lib/maps";
-import type { Activity, Place, Trip, UserProfile } from "@/lib/types";
+import type { Activity, Expense, Place, Trip, UserProfile } from "@/lib/types";
 import { Itinerary, type DayGroup } from "./Itinerary";
 import { PlaceEditor, type DayOption } from "./PlaceEditor";
 import { TripEditor } from "./TripEditor";
+import { ExpenseSheet } from "./ExpenseSheet";
 import { ConfirmSheet, Sheet } from "./Sheet";
 import { FriendPicker } from "./FriendPicker";
 import { Avatar, AvatarStack, EmptyState, Spinner, VISIBILITY_META } from "./ui";
@@ -47,6 +48,7 @@ export function TripScreen({ id }: { id: string }) {
   const { trip, state } = useTrip(id);
   const { places, loaded } = usePlaces(id, state === "ready");
   const activity = useActivity(id, state === "ready");
+  const expenses = useExpenses(id, state === "ready");
 
   if (state === "loading") return <TripSkeleton />;
   if (!trip || !user)
@@ -64,7 +66,7 @@ export function TripScreen({ id }: { id: string }) {
       </div>
     );
 
-  return <TripView trip={trip} places={places} placesLoaded={loaded} activity={activity} uid={user.uid} />;
+  return <TripView trip={trip} places={places} placesLoaded={loaded} activity={activity} expenses={expenses} uid={user.uid} />;
 }
 
 function TripView({
@@ -72,12 +74,14 @@ function TripView({
   places,
   placesLoaded,
   activity,
+  expenses,
   uid,
 }: {
   trip: Trip;
   places: Place[];
   placesLoaded: boolean;
   activity: Activity[];
+  expenses: Expense[];
   uid: string;
 }) {
   const router = useRouter();
@@ -86,8 +90,8 @@ function TripView({
   const isMember = trip.memberIds.includes(uid);
 
   const people = useMemo(
-    () => [...new Set([trip.ownerId, ...trip.memberIds, ...places.map((p) => p.createdBy), ...activity.map((a) => a.actorId)])],
-    [trip, places, activity],
+    () => [...new Set([trip.ownerId, ...trip.memberIds, ...places.map((p) => p.createdBy), ...activity.map((a) => a.actorId), ...expenses.map((e) => e.createdBy)])],
+    [trip, places, activity, expenses],
   );
   const profiles = useProfiles(people);
   const owner = profiles.get(trip.ownerId);
@@ -96,7 +100,22 @@ function TripView({
   const [editingTrip, setEditingTrip] = useState(false);
   const [inviting, setInviting] = useState(false);
   const [confirm, setConfirm] = useState<"delete" | "leave" | null>(null);
+  const [costSheet, setCostSheet] = useState<{ placeId: string; title: string } | null>(null);
   const [placeSheet, setPlaceSheet] = useState<{ place: Place | null; prefill: Partial<PlaceInput> | null } | null>(null);
+
+  // ---------- costs ----------
+  const costs = useMemo(() => {
+    const m = new Map<string, number>();
+    expenses.forEach((e) => m.set(e.placeId, (m.get(e.placeId) ?? 0) + e.amount));
+    return m;
+  }, [expenses]);
+
+  const sheetCosts = useMemo(() => {
+    if (!costSheet) return [];
+    if (costSheet.placeId) return expenses.filter((e) => e.placeId === costSheet.placeId);
+    const ids = new Set(places.map((p) => p.id));
+    return expenses.filter((e) => !e.placeId || !ids.has(e.placeId));
+  }, [costSheet, expenses, places]);
 
   // ---------- day groups ----------
   const days = dayRange(trip.startDate, trip.endDate);
@@ -152,6 +171,9 @@ function TripView({
       places={places}
       profiles={profiles}
       isOwner={isOwner}
+      expenses={expenses}
+      canSpend={isMember}
+      onOtherCosts={() => setCostSheet({ placeId: "", title: "Other costs" })}
       onInvite={() => setInviting(true)}
       onEdit={() => setEditingTrip(true)}
     />
@@ -281,10 +303,11 @@ function TripView({
               groups={groups}
               canEdit={isMember}
               canLike
-              showAuthors={trip.memberIds.length > 1}
               profiles={profiles}
               onOpen={(p) => setPlaceSheet({ place: p, prefill: null })}
               onAdd={(date) => openNew({ date })}
+              costs={costs}
+              onCosts={(p) => setCostSheet({ placeId: p.id, title: p.name })}
             />
           )}
         </div>
@@ -308,6 +331,17 @@ function TripView({
         freeDates={days.length === 0}
         canEdit={isMember}
         nextOrder={nextOrder}
+      />
+      <ExpenseSheet
+        open={!!costSheet}
+        onClose={() => setCostSheet(null)}
+        tripId={trip.id}
+        uid={uid}
+        placeId={costSheet?.placeId ?? ""}
+        title={costSheet?.title ?? ""}
+        expenses={sheetCosts}
+        profiles={profiles}
+        canEdit={isMember}
       />
       <TripEditor open={editingTrip} onClose={() => setEditingTrip(false)} trip={trip} />
       <InviteSheet open={inviting} onClose={() => setInviting(false)} trip={trip} uid={uid} />
@@ -406,6 +440,9 @@ function Overview({
   places,
   profiles,
   isOwner,
+  expenses,
+  canSpend,
+  onOtherCosts,
   onInvite,
   onEdit,
 }: {
@@ -413,6 +450,9 @@ function Overview({
   places: Place[];
   profiles: Map<string, UserProfile>;
   isOwner: boolean;
+  expenses: Expense[];
+  canSpend: boolean;
+  onOtherCosts: () => void;
   onInvite: () => void;
   onEdit: () => void;
 }) {
@@ -442,6 +482,8 @@ function Overview({
           {scheduled} of {places.length} {places.length === 1 ? "place has" : "places have"} a day.
         </p>
       )}
+
+        <Spending expenses={expenses} places={places} canSpend={canSpend} onOtherCosts={onOtherCosts} />
 
         <div>
           <div className="mb-2 flex items-center justify-between">
@@ -480,6 +522,52 @@ function Overview({
           )}
         </div>
     </section>
+  );
+}
+
+// ---------- Spending ----------
+function Spending({
+  expenses,
+  places,
+  canSpend,
+  onOtherCosts,
+}: {
+  expenses: Expense[];
+  places: Place[];
+  canSpend: boolean;
+  onOtherCosts: () => void;
+}) {
+  const placeIds = new Set(places.map((p) => p.id));
+  // Costs whose place is gone count as "other" so the total never hides money.
+  const atPlaces = expenses.filter((e) => e.placeId && placeIds.has(e.placeId));
+  const other = expenses.filter((e) => !e.placeId || !placeIds.has(e.placeId));
+  const sum = (l: Expense[]) => l.reduce((s, e) => s + e.amount, 0);
+  const total = sum(expenses);
+
+  if (!expenses.length && !canSpend) return null;
+
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between">
+        <span className="label !mb-0">Spending</span>
+        {canSpend && (
+          <button onClick={onOtherCosts} className="text-[13px] font-bold text-pink hover:underline">
+            + Add
+          </button>
+        )}
+      </div>
+      <p className="font-display text-3xl font-semibold tabular-nums text-forest">{formatBaht(total)}</p>
+      {total > 0 ? (
+        <p className="mt-1 text-sm text-muted">
+          <span className="tabular-nums">{formatBaht(sum(atPlaces))}</span> at places ·{" "}
+          <button onClick={onOtherCosts} className="font-semibold text-forest underline decoration-sand-deep underline-offset-4 hover:decoration-forest">
+            <span className="tabular-nums">{formatBaht(sum(other))}</span> other
+          </button>
+        </p>
+      ) : (
+        <p className="mt-1 text-sm text-muted">Log costs on each place, or add tolls and fuel here.</p>
+      )}
+    </div>
   );
 }
 

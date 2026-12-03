@@ -38,6 +38,7 @@ Deploy to Vercel or any Node host (`npm run build && npm start`). The app needs 
 | `trips/{id}` | name, emoji, dates, `visibility`, `memberIds`, `viewerIds`, `placeCount` | see below |
 | `trips/{id}/places/{id}` | name, url, address, lat/lng, note, date, time, emoji, `order`, `likes` | members edit · viewers can only ❤️ |
 | `trips/{id}/activity/{id}` | append-only timeline | members create |
+| `trips/{id}/expenses/{id}` | amount (baht), label, `placeId` (`""` = not tied to a place), createdBy | anyone who can view reads · members add/delete |
 
 **Trip access**
 - **Members** (the owner plus invited friends) can read and edit the plan. Only the owner can change sharing, manage the crew or delete the trip. Members can leave.

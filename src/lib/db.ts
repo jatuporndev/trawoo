@@ -23,7 +23,7 @@ import {
 } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import { db } from "./firebase";
-import type { Place, Trip, UserProfile, Visibility } from "./types";
+import type { Expense, Place, Trip, UserProfile, Visibility } from "./types";
 
 // ---------- converters ----------
 export function asTrip(d: QueryDocumentSnapshot<DocumentData> | { id: string; data(): DocumentData | undefined }): Trip {
@@ -355,6 +355,7 @@ async function deleteCollection(path: string[]) {
 export async function deleteTrip(tripId: string) {
   await deleteCollection(["trips", tripId, "places"]);
   await deleteCollection(["trips", tripId, "activity"]);
+  await deleteCollection(["trips", tripId, "expenses"]);
   await deleteDoc(doc(db, "trips", tripId));
 }
 
@@ -472,7 +473,9 @@ export async function updatePlace(tripId: string, placeId: string, uid: string, 
 }
 
 export async function deletePlace(tripId: string, place: Place, uid: string) {
+  const costs = await getDocs(query(expensesRef(tripId), where("placeId", "==", place.id))).catch(() => null);
   const batch = writeBatch(db);
+  costs?.docs.slice(0, 400).forEach((d) => batch.delete(d.ref));
   batch.delete(doc(db, "trips", tripId, "places", place.id));
   batch.update(doc(db, "trips", tripId), { placeCount: increment(-1), updatedAt: serverTimestamp() });
   await batch.commit();
@@ -498,5 +501,45 @@ export async function toggleLike(tripId: string, place: Place, uid: string) {
   });
 }
 
+// ---------- expenses ----------
+export function expensesRef(tripId: string) {
+  return collection(db, "trips", tripId, "expenses");
+}
+
+export function asExpense(d: QueryDocumentSnapshot<DocumentData>): Expense {
+  const x = d.data({ serverTimestamps: "estimate" });
+  return {
+    id: d.id,
+    amount: typeof x.amount === "number" ? x.amount : 0,
+    label: x.label ?? "",
+    placeId: x.placeId ?? "",
+    createdBy: x.createdBy ?? "",
+    createdAt: x.createdAt,
+  };
+}
+
+export async function addExpense(tripId: string, uid: string, input: { amount: number; label: string; placeId: string }, placeName = "") {
+  const amount = Math.round(input.amount * 100) / 100;
+  const label = input.label.trim().slice(0, 100);
+  await addDoc(expensesRef(tripId), {
+    amount,
+    label,
+    placeId: input.placeId,
+    createdBy: uid,
+    createdAt: serverTimestamp(),
+  });
+  const what = [label, placeName && `at ${placeName}`].filter(Boolean).join(" ");
+  logActivity(tripId, uid, "expense_added", `spent ${formatBaht(amount)}${what ? ` · ${what}` : ""}`, "💸");
+}
+
+export async function deleteExpense(tripId: string, expenseId: string) {
+  await deleteDoc(doc(db, "trips", tripId, "expenses", expenseId));
+}
+
+export function formatBaht(n: number) {
+  return `฿${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+}
+
+export const qExpenses = (tripId: string) => query(expensesRef(tripId), orderBy("createdAt"));
 export const qPlaces = (tripId: string) => query(collection(db, "trips", tripId, "places"), orderBy("order"));
 export const qActivity = (tripId: string) => query(activityRef(tripId), orderBy("createdAt", "desc"), limit(40));
