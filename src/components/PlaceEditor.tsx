@@ -70,6 +70,7 @@ export function PlaceEditor({
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [mode, setMode] = useState<"view" | "edit">("edit");
+  const [confirmingComment, setConfirmingComment] = useState<string | null>(null);
   const lastResolved = useRef("");
   const authors = useProfiles((comments ?? []).map((c) => c.authorId));
 
@@ -90,6 +91,7 @@ export function PlaceEditor({
     setBusy(false);
     setConfirmDelete(false);
     setMode(place ? "view" : "edit");
+    setConfirmingComment(null);
     if (place) {
       fillFrom(place);
     } else {
@@ -257,19 +259,39 @@ export function PlaceEditor({
                         <p className="text-[13px] leading-tight">
                           <span className="font-semibold text-forest">{author?.displayName.split(" ")[0] ?? "Someone"}</span>
                           <span className="ml-1.5 text-muted">{timeAgo(c.createdAt?.toDate())}</span>
-                          {c.authorId === user?.uid && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                deleteComment(tripId, place.id, c.id)
-                                  .then(() => onCommentDeleted(place.id, c.id))
-                                  .catch(() => toast({ text: "Couldn't delete it" }))
-                              }
-                              className="ml-2 text-muted hover:text-pink-deep"
-                            >
-                              Delete
-                            </button>
-                          )}
+                          {c.authorId === user?.uid &&
+                            (confirmingComment === c.id ? (
+                              <span className="ml-2">
+                                <span className="text-forest">Delete?</span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setConfirmingComment(null);
+                                    deleteComment(tripId, place.id, c.id)
+                                      .then(() => onCommentDeleted(place.id, c.id))
+                                      .catch(() => toast({ text: "Couldn't delete it" }));
+                                  }}
+                                  className="ml-2 font-semibold text-pink-deep"
+                                >
+                                  Yes
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmingComment(null)}
+                                  className="ml-2 font-semibold text-muted"
+                                >
+                                  No
+                                </button>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmingComment(c.id)}
+                                className="ml-2 text-muted hover:text-pink-deep"
+                              >
+                                Delete
+                              </button>
+                            ))}
                         </p>
                         <p className="mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-snug text-ink">{c.text}</p>
                       </div>

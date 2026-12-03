@@ -209,13 +209,23 @@ function TripView({
       onEdit={() => setEditingTrip(true)}
     />
   );
+  const goBack = () => {
+    const here = window.location.pathname;
+    if (history.length > 1) router.back();
+    else router.push("/");
+    // If the client router is stuck (e.g. this tab predates a deploy), fall back to a full page load.
+    window.setTimeout(() => {
+      if (window.location.pathname === here) window.location.assign("/");
+    }, 800);
+  };
+
   const feed = <ActivityFeed items={activity} profiles={profiles} uid={uid} onMore={moreActivity} loadingMore={loadingActivity} />;
 
   return (
     <div className="mx-auto max-w-6xl px-5 pt-[max(0.5rem,env(safe-area-inset-top))] md:px-10 md:pt-8">
       {/* Top row */}
       <div className="mb-3 flex items-center justify-between">
-        <button onClick={() => (history.length > 1 ? router.back() : router.push("/"))} className="icon-btn -ml-2" aria-label="Back">
+        <button onClick={goBack} className="icon-btn -ml-2" aria-label="Back">
           <ArrowLeft size={21} />
         </button>
         <div className="flex items-center gap-1">
