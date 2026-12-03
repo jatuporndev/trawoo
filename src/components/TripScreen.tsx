@@ -45,7 +45,9 @@ type MobileTab = "plan" | "overview" | "activity";
 
 export function TripScreen({ id }: { id: string }) {
   const { user } = useAuth();
-  const { trip, state } = useTrip(id);
+  // Trips from the Home list are already in memory: show them at once, then go live.
+  const { myTrips } = useSocial();
+  const { trip, state } = useTrip(id, myTrips.find((t) => t.id === id));
   const { places, loaded } = usePlaces(id, state === "ready");
   const activity = useActivity(id, state === "ready");
   const expenses = useExpenses(id, state === "ready");
@@ -325,11 +327,7 @@ function TripView({
         <div className={tab === "plan" ? "block" : "hidden md:block"}>
           {isMember && <AddPlaceBar onResolved={openNew} />}
           {!placesLoaded ? (
-            <div className="flex flex-col gap-3">
-              {[0, 1, 2].map((i) => (
-                <div key={i} className="skeleton h-[4.5rem]" />
-              ))}
-            </div>
+            <PlaceRowsSkeleton />
           ) : places.length === 0 && !isMember ? (
             <EmptyState title="Nothing planned yet" />
           ) : places.length === 0 && days.length === 0 ? (
@@ -776,22 +774,60 @@ function TripMenu({ items }: { items: MenuItem[] }) {
   );
 }
 
-function TripSkeleton() {
+/** Matches the trip page layout, so the page doesn't jump when data arrives. */
+export function TripSkeleton() {
   return (
-    <div className="mx-auto max-w-6xl px-5 pt-14 md:px-10 md:pt-20">
-      <div className="flex gap-5">
-        <div className="skeleton h-14 w-14 md:h-20 md:w-20" />
-        <div className="flex flex-1 flex-col gap-3 pt-2">
-          <div className="skeleton h-5 w-24" />
-          <div className="skeleton h-10 w-3/4" />
-          <div className="skeleton h-4 w-40" />
+    <div className="mx-auto max-w-6xl px-5 pt-[max(0.5rem,env(safe-area-inset-top))] md:px-10 md:pt-8" aria-busy="true">
+      <div className="mb-3 flex h-11 items-center justify-between">
+        <div className="skeleton h-6 w-6 !rounded-md" />
+        <div className="flex gap-3">
+          <div className="skeleton h-6 w-6 !rounded-md" />
+          <div className="skeleton h-6 w-6 !rounded-md" />
         </div>
       </div>
-      <div className="mt-10 flex flex-col gap-3 md:w-2/3">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="skeleton h-[4.5rem]" />
-        ))}
+      <div className="mb-5 md:mb-8">
+        <div className="flex items-start gap-3.5 md:gap-5">
+          <div className="skeleton h-14 w-14 shrink-0 !rounded-2xl md:h-20 md:w-20" />
+          <div className="flex flex-1 flex-col gap-2 pt-1">
+            <div className="skeleton h-7 w-2/3 md:h-11" />
+            <div className="skeleton h-4 w-32" />
+            <div className="flex gap-1.5">
+              <div className="skeleton h-5 w-16 !rounded-md" />
+              <div className="skeleton h-5 w-16 !rounded-md" />
+            </div>
+          </div>
+        </div>
+        <div className="mt-4 flex items-center gap-2.5">
+          <div className="skeleton h-[30px] w-[30px] !rounded-full" />
+          <div className="skeleton h-4 w-20" />
+        </div>
       </div>
+      <div className="skeleton mb-4 h-11 md:hidden" />
+      <div className="md:w-2/3">
+        <div className="skeleton mb-5 h-12" />
+        <PlaceRowsSkeleton />
+      </div>
+    </div>
+  );
+}
+
+/** Place cards with the timeline rail, for while the itinerary loads. */
+function PlaceRowsSkeleton() {
+  return (
+    <div className="flex flex-col gap-2">
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="flex items-center">
+          <div className="w-2 shrink-0" />
+          <div className="ml-3 flex flex-1 items-center gap-3 rounded-2xl p-3 ring-1 ring-sand">
+            <div className="skeleton h-7 w-7 shrink-0 !rounded-full" />
+            <div className="flex flex-1 flex-col gap-1.5">
+              <div className="skeleton h-4 w-1/2" />
+              <div className="skeleton h-3 w-1/4" />
+            </div>
+            <div className="skeleton h-6 w-6 shrink-0 !rounded-md" />
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

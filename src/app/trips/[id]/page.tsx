@@ -8,7 +8,7 @@ export default function TripPage() {
   const { id } = useParams<{ id: string }>();
   return (
     <AppShell>
-      <TripScreen id={id} />
+      <TripScreen key={id} id={id} />
     </AppShell>
   );
 }

@@ -51,12 +51,11 @@ export function useProfile(uid: string | undefined): UserProfile | undefined {
 
 export type LoadState = "loading" | "ready" | "missing";
 
-export function useTrip(id: string, enabled = true) {
-  const [trip, setTrip] = useState<Trip | null>(null);
-  const [state, setState] = useState<LoadState>("loading");
+/** Live trip doc. `seed` (e.g. from the Home list) renders right away while the doc loads. */
+export function useTrip(id: string, seed?: Trip | null) {
+  const [trip, setTrip] = useState<Trip | null>(seed ?? null);
+  const [state, setState] = useState<LoadState>(seed ? "ready" : "loading");
   useEffect(() => {
-    if (!enabled) return;
-    setState("loading");
     return onSnapshot(
       doc(db, "trips", id),
       (s) => {
@@ -73,7 +72,7 @@ export function useTrip(id: string, enabled = true) {
         setState("missing");
       },
     );
-  }, [id, enabled]);
+  }, [id]);
   return { trip, state };
 }
 
