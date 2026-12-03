@@ -1,9 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "./firebase";
-import { asExpense, asPlace, asTrip, cachedProfile, fetchProfiles, qActivity, qExpenses, qPlaces } from "./db";
+import {
+  ACTIVITY_PAGE,
+  asActivity,
+  asExpense,
+  asPlace,
+  asTrip,
+  cachedProfile,
+  fetchOlderActivity,
+  fetchProfiles,
+  qActivity,
+  qExpenses,
+  qPlaces,
+} from "./db";
 import type { Activity, Expense, Place, Trip, UserProfile } from "./types";
 
 export function useProfiles(ids: string[]): Map<string, UserProfile> {
@@ -95,20 +107,62 @@ export function useExpenses(tripId: string, enabled: boolean) {
   return items;
 }
 
+/**
+ * The newest activity, live, plus older pages loaded on demand (one-time reads).
+ * Everything seen is kept in one map keyed by id, so nothing shows twice and
+ * items pushed out of the live window don't disappear.
+ */
 export function useActivity(tripId: string, enabled: boolean) {
-  const [items, setItems] = useState<Activity[]>([]);
+  const [byId, setById] = useState<Map<string, Activity>>(() => new Map());
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
   useEffect(() => {
+    setById(new Map());
+    setHasMore(false);
     if (!enabled) return;
     return onSnapshot(
       qActivity(tripId),
-      (s) =>
-        setItems(
-          s.docs.map((d) => ({ id: d.id, ...(d.data({ serverTimestamps: "estimate" }) as Omit<Activity, "id">) })),
-        ),
+      (s) => {
+        setById((prev) => {
+          const next = new Map(prev);
+          s.docChanges().forEach((c) => {
+            if (c.type === "removed") return; // pushed out of the live window: keep showing it
+            next.set(c.doc.id, asActivity(c.doc));
+          });
+          return next;
+        });
+        setHasMore((h) => h || s.size >= ACTIVITY_PAGE);
+      },
       () => {},
     );
   }, [tripId, enabled]);
-  return items;
+
+  const items = useMemo(
+    () => [...byId.values()].sort((a, b) => (b.createdAt?.toMillis() ?? Infinity) - (a.createdAt?.toMillis() ?? Infinity)),
+    [byId],
+  );
+
+  const loadMore = async () => {
+    const oldest = items[items.length - 1]?.createdAt;
+    if (!oldest || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const older = await fetchOlderActivity(tripId, oldest);
+      setById((prev) => {
+        const next = new Map(prev);
+        older.forEach((a) => next.set(a.id, a));
+        return next;
+      });
+      setHasMore(older.length >= ACTIVITY_PAGE);
+    } catch {
+      /* leave the button so they can try again */
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  return { items, hasMore, loadingMore, loadMore };
 }
 
 export function useMediaQuery(q: string) {

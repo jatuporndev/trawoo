@@ -2,16 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Link2, Trash2 } from "lucide-react";
+import { Check, Heart, Link2, Pencil, SendHorizontal, Trash2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { addPlace, deletePlace, updatePlace, type PlaceInput } from "@/lib/db";
+import { addComment, addPlace, deleteComment, deletePlace, toggleLike, updatePlace, type PlaceInput } from "@/lib/db";
+import { useProfiles } from "@/lib/hooks";
 import { isMapsUrl, placeMapsLink, resolvePlaceInput } from "@/lib/maps";
 import { suggestEmoji } from "@/lib/emoji-data";
-import { formatDay, formatTime } from "@/lib/dates";
-import type { Place } from "@/lib/types";
+import { formatDay, formatTime, timeAgo } from "@/lib/dates";
+import type { Comment, Place } from "@/lib/types";
 import { Sheet } from "./Sheet";
 import { EmojiField, EmojiPanel } from "./EmojiPicker";
-import { GoogleMapsIcon, Spinner } from "./ui";
+import { Avatar, GoogleMapsIcon, Spinner } from "./ui";
 import { useToast } from "./Toast";
 
 export interface DayOption {
@@ -42,6 +43,9 @@ export function PlaceEditor({
   freeDates,
   canEdit,
   nextOrder,
+  comments,
+  onCommentPosted,
+  onCommentDeleted,
 }: {
   open: boolean;
   onClose: () => void;
@@ -52,6 +56,9 @@ export function PlaceEditor({
   freeDates: boolean; // trip has no dates → show a date input
   canEdit: boolean;
   nextOrder: (date: string) => number;
+  comments: Comment[] | null; // this place's comments, oldest first; null while loading
+  onCommentPosted: (c: Comment) => void;
+  onCommentDeleted: (placeId: string, id: string) => void;
 }) {
   const { user } = useAuth();
   const toast = useToast();
@@ -62,20 +69,29 @@ export function PlaceEditor({
   const [linkState, setLinkState] = useState<"idle" | "loading" | "ok" | "bad">("idle");
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [mode, setMode] = useState<"view" | "edit">("edit");
   const lastResolved = useRef("");
+  const authors = useProfiles((comments ?? []).map((c) => c.authorId));
 
+  const fillFrom = (p: Place) => {
+    const { name, url, address, lat, lng, note, date, time, emoji } = p;
+    setForm({ name, url, address, lat, lng, note, date, time, emoji });
+    setEmojiTouched(true);
+    setNameTouched(true);
+    setLinkState(url ? "ok" : "idle");
+    lastResolved.current = url;
+  };
+
+  // An existing place opens on its detail view; a new one goes straight to the form.
+  // Keyed on the id so live updates to the place don't reset the sheet.
   useEffect(() => {
     if (!open) return;
     setEmojiOpen(false);
     setBusy(false);
     setConfirmDelete(false);
+    setMode(place ? "view" : "edit");
     if (place) {
-      const { name, url, address, lat, lng, note, date, time, emoji } = place;
-      setForm({ name, url, address, lat, lng, note, date, time, emoji });
-      setEmojiTouched(true);
-      setNameTouched(true);
-      setLinkState(url ? "ok" : "idle");
-      lastResolved.current = url;
+      fillFrom(place);
     } else {
       const f = { ...blank(), ...prefill };
       if (!f.emoji && f.name) f.emoji = suggestEmoji(f.name) ?? "";
@@ -85,7 +101,15 @@ export function PlaceEditor({
       setLinkState(prefill?.url ? "ok" : "idle");
       lastResolved.current = prefill?.url ?? "";
     }
-  }, [open, place, prefill]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, place?.id, prefill]);
+
+  const startEdit = () => {
+    if (!place) return;
+    fillFrom(place); // pick up any changes made since the sheet opened
+    setConfirmDelete(false);
+    setMode("edit");
+  };
 
   const set = <K extends keyof PlaceInput>(k: K, v: PlaceInput[K]) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -130,10 +154,12 @@ export function PlaceEditor({
       if (place) {
         await updatePlace(tripId, place.id, user.uid, form);
         toast({ text: "Updated" });
-      } else {
-        await addPlace(tripId, user.uid, form, nextOrder(form.date));
-        toast({ text: `Added ${form.name}` });
+        setBusy(false);
+        setMode("view");
+        return;
       }
+      await addPlace(tripId, user.uid, form, nextOrder(form.date));
+      toast({ text: `Added ${form.name}` });
       onClose();
     } catch (e) {
       console.error(e);
@@ -155,21 +181,104 @@ export function PlaceEditor({
     }
   };
 
-  // ---------- read-only view for viewers ----------
-  if (!canEdit && place) {
+  // ---------- detail view ----------
+  if (place && mode === "view") {
+    const liked = !!user && place.likes.includes(user.uid);
+    const when = [place.date && formatDay(place.date, { weekday: true }), place.time && formatTime(place.time)]
+      .filter(Boolean)
+      .join(" · ");
     return (
-      <Sheet open={open} onClose={onClose} title={<span className="flex items-center gap-3">{place.emoji && <span>{place.emoji}</span>}{place.name}</span>}>
+      <Sheet
+        open={open}
+        onClose={onClose}
+        title={
+          <span className="flex items-center gap-2.5">
+            {place.emoji && <span className="emoji">{place.emoji}</span>}
+            <span className="line-clamp-2">{place.name}</span>
+          </span>
+        }
+        footer={
+          user && (
+            <CommentComposer
+              onSend={async (text) => {
+                const c = await addComment(tripId, user.uid, place, text, canEdit);
+                if (c) onCommentPosted(c);
+              }}
+            />
+          )
+        }
+      >
         <div className="flex flex-col gap-4 pt-1">
-          {(place.date || place.time) && (
-            <p className="text-sm font-semibold text-forest-3">
-              {[place.date && formatDay(place.date, { weekday: true }), place.time && formatTime(place.time)].filter(Boolean).join(" · ")}
-            </p>
+          {(when || place.address) && (
+            <div>
+              {when && <p className="text-sm font-semibold text-forest">{when}</p>}
+              {place.address && <p className="mt-0.5 text-[15px] text-muted">{place.address}</p>}
+            </div>
           )}
-          {place.address && <p className="text-[15px] text-muted">{place.address}</p>}
-          {place.note && <p className="whitespace-pre-wrap rounded-2xl bg-paper p-4 text-[15px] leading-relaxed shadow-[inset_0_0_0_1px_var(--color-sand)]">{place.note}</p>}
-          <a href={placeMapsLink(place)} target="_blank" rel="noopener noreferrer" className="btn btn-outline">
-            <GoogleMapsIcon size={18} /> Open in Google Maps
-          </a>
+          {place.note && (
+            <p className="whitespace-pre-wrap rounded-xl bg-cream p-3.5 text-[15px] leading-relaxed text-forest">{place.note}</p>
+          )}
+          <div className="flex gap-2">
+            <a href={placeMapsLink(place)} target="_blank" rel="noopener noreferrer" className="btn btn-outline min-w-0 flex-1">
+              <GoogleMapsIcon size={18} /> Google Maps
+            </a>
+            <button
+              type="button"
+              onClick={() => user && toggleLike(tripId, place, user.uid).catch(() => {})}
+              className={`btn btn-outline shrink-0 !px-3.5 ${liked ? "!text-pink" : ""}`}
+              aria-label={liked ? "Unlike" : "Like"}
+            >
+              <Heart size={17} fill={liked ? "currentColor" : "none"} strokeWidth={2.25} />
+              {place.likes.length > 0 && place.likes.length}
+            </button>
+            {canEdit && (
+              <button type="button" onClick={startEdit} className="btn btn-outline shrink-0 !px-3.5">
+                <Pencil size={16} /> Edit
+              </button>
+            )}
+          </div>
+
+          <section className="border-t border-sand pt-4">
+            <h3 className="label">Comments{!!comments?.length && ` · ${comments.length}`}</h3>
+            {comments === null ? (
+              <p className="flex items-center gap-2 text-sm text-muted">
+                <Spinner className="h-4 w-4" /> Loading…
+              </p>
+            ) : comments.length === 0 ? (
+              <p className="text-sm text-muted">No comments yet. Ask a question or leave a tip.</p>
+            ) : (
+              <ul className="flex flex-col gap-3.5">
+                {comments.map((c) => {
+                  const author = authors.get(c.authorId);
+                  return (
+                    <li key={c.id} className="flex gap-2.5">
+                      <Avatar profile={author} size={30} className="shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] leading-tight">
+                          <span className="font-semibold text-forest">{author?.displayName.split(" ")[0] ?? "Someone"}</span>
+                          <span className="ml-1.5 text-muted">{timeAgo(c.createdAt?.toDate())}</span>
+                          {c.authorId === user?.uid && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                deleteComment(tripId, place.id, c.id)
+                                  .then(() => onCommentDeleted(place.id, c.id))
+                                  .catch(() => toast({ text: "Couldn't delete it" }))
+                              }
+                              className="ml-2 text-muted hover:text-pink-deep"
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </p>
+                        <p className="mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-snug text-ink">{c.text}</p>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
         </div>
       </Sheet>
     );
@@ -202,6 +311,18 @@ export function PlaceEditor({
       <div className="flex flex-col gap-5 pt-2">
         {/* Link */}
         <div>
+          <a
+            href={
+              form.name.trim()
+                ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(form.name.trim())}`
+                : "https://www.google.com/maps"
+            }
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-outline mb-4 w-full"
+          >
+            <GoogleMapsIcon size={20} /> Open Google Maps
+          </a>
           <span className="label">Google Maps link</span>
           <div className="relative">
             <Link2 size={17} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted" />
@@ -289,7 +410,7 @@ export function PlaceEditor({
                     key={d.value || "none"}
                     type="button"
                     onClick={() => set("date", d.value)}
-                    className={`flex shrink-0 flex-col items-center rounded-2xl px-3.5 py-2 transition-colors ${
+                    className={`flex shrink-0 flex-col items-center justify-center rounded-xl px-3.5 py-2 transition-colors ${
                       on ? "bg-forest text-cream" : "bg-paper text-forest shadow-[inset_0_0_0_1.5px_var(--color-sand)] hover:bg-sand/50"
                     }`}
                   >
@@ -329,5 +450,47 @@ export function PlaceEditor({
         </div>
       </div>
     </Sheet>
+  );
+}
+
+function CommentComposer({ onSend }: { onSend: (text: string) => Promise<void> }) {
+  const toast = useToast();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const send = async () => {
+    const t = text.trim();
+    if (!t || busy) return;
+    setBusy(true);
+    try {
+      await onSend(t);
+      setText("");
+    } catch {
+      toast({ text: "Couldn't post. Try again?" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form
+      className="flex items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        send();
+      }}
+    >
+      <input
+        className="field"
+        placeholder="Add a comment"
+        value={text}
+        maxLength={1000}
+        enterKeyHint="send"
+        onChange={(e) => setText(e.target.value)}
+      />
+      <button type="submit" className="btn btn-pink shrink-0 !px-3.5" disabled={!text.trim() || busy} aria-label="Post comment">
+        <SendHorizontal size={18} />
+      </button>
+    </form>
   );
 }

@@ -13,6 +13,8 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
+  startAfter,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -23,7 +25,7 @@ import {
 } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import { db } from "./firebase";
-import type { Expense, Place, Trip, UserProfile, Visibility } from "./types";
+import type { Activity, Comment, Expense, Place, Trip, UserProfile, Visibility } from "./types";
 
 // ---------- converters ----------
 export function asTrip(d: QueryDocumentSnapshot<DocumentData> | { id: string; data(): DocumentData | undefined }): Trip {
@@ -60,6 +62,7 @@ export function asPlace(d: QueryDocumentSnapshot<DocumentData>): Place {
     emoji: x.emoji ?? "",
     order: x.order ?? 0,
     likes: x.likes ?? [],
+    commentCount: typeof x.commentCount === "number" ? x.commentCount : undefined,
     createdBy: x.createdBy ?? "",
     createdAt: x.createdAt,
     updatedAt: x.updatedAt,
@@ -150,15 +153,54 @@ export async function updateProfile(uid: string, current: UserProfile, next: { d
   });
 }
 
+// Profiles change rarely, so they're kept in localStorage for a day to save reads across visits.
+const PROFILE_KEY = "trawoo:profiles:v1";
+const PROFILE_TTL = 24 * 60 * 60 * 1000;
 const profileCache = new Map<string, UserProfile>();
+const profileFetchedAt = new Map<string, number>();
 const pending = new Map<string, Promise<void>>();
+
+if (typeof window !== "undefined") {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PROFILE_KEY) ?? "{}") as Record<string, { p: UserProfile; at: number }>;
+    const now = Date.now();
+    Object.entries(saved).forEach(([uid, { p, at }]) => {
+      if (now - at < PROFILE_TTL) {
+        profileCache.set(uid, p);
+        profileFetchedAt.set(uid, at);
+      }
+    });
+  } catch {
+    /* ignore a corrupt cache */
+  }
+}
+
+function saveProfiles() {
+  if (typeof window === "undefined") return;
+  try {
+    const out: Record<string, { p: UserProfile; at: number }> = {};
+    profileCache.forEach((p, uid) => {
+      const { createdAt: _c, updatedAt: _u, ...plain } = p; // Timestamps don't survive JSON
+      out[uid] = { p: plain, at: profileFetchedAt.get(uid) ?? Date.now() };
+    });
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(out));
+  } catch {
+    /* storage full or blocked */
+  }
+}
+
+function storeProfile(p: UserProfile) {
+  profileCache.set(p.uid, p);
+  profileFetchedAt.set(p.uid, Date.now());
+}
 
 export function cachedProfile(uid: string): UserProfile | undefined {
   return profileCache.get(uid);
 }
 
 export function primeProfile(p: UserProfile) {
-  profileCache.set(p.uid, p);
+  storeProfile(p);
+  saveProfiles();
 }
 
 export async function fetchProfiles(ids: string[]): Promise<Map<string, UserProfile>> {
@@ -167,7 +209,8 @@ export async function fetchProfiles(ids: string[]): Promise<Map<string, UserProf
     const chunk = missing.slice(i, i + 30);
     const p = getDocs(query(collection(db, "users"), where(documentId(), "in", chunk)))
       .then((snap) => {
-        snap.forEach((d) => profileCache.set(d.id, asProfile(d.id, d.data())));
+        snap.forEach((d) => storeProfile(asProfile(d.id, d.data())));
+        saveProfiles();
       })
       .finally(() => chunk.forEach((id) => pending.delete(id)));
     chunk.forEach((id) => pending.set(id, p));
@@ -356,6 +399,7 @@ export async function deleteTrip(tripId: string) {
   await deleteCollection(["trips", tripId, "places"]);
   await deleteCollection(["trips", tripId, "activity"]);
   await deleteCollection(["trips", tripId, "expenses"]);
+  await deleteCollection(["trips", tripId, "comments"]);
   await deleteDoc(doc(db, "trips", tripId));
 }
 
@@ -395,16 +439,66 @@ export async function duplicateTrip(trip: Trip, places: Place[], uid: string): P
   return id;
 }
 
-export async function fetchFriendTrips(friendIds: string[], myUid: string): Promise<Trip[]> {
-  const results = await Promise.all([
-    getDocs(query(collection(db, "trips"), where("viewerIds", "array-contains", myUid))).catch(() => null),
-    ...friendIds.map((f) =>
-      getDocs(query(collection(db, "trips"), where("ownerId", "==", f), where("visibility", "==", "friends"))).catch(() => null),
-    ),
+// Friends' trips are fetched once and reused for a few minutes, so going back to Home costs no reads.
+const FRIEND_TRIPS_TTL = 5 * 60 * 1000;
+let friendTripsCache: { key: string; at: number; trips: Trip[] } | null = null;
+let friendTripsInFlight: { key: string; promise: Promise<Trip[]> } | null = null;
+
+function friendTripsKey(friendIds: string[], myUid: string) {
+  return `${myUid}|${[...friendIds].sort().join(",")}`;
+}
+
+/** The last result for these friends, if it's still fresh. */
+export function cachedFriendTrips(friendIds: string[], myUid: string): Trip[] | null {
+  const c = friendTripsCache;
+  return c && c.key === friendTripsKey(friendIds, myUid) && Date.now() - c.at < FRIEND_TRIPS_TTL ? c.trips : null;
+}
+
+/** Friends-visible trips of one group of friends: one `in` query, or one query per friend if that's refused. */
+async function friendsVisibleTrips(group: string[]) {
+  try {
+    const snap = await getDocs(
+      query(collection(db, "trips"), where("ownerId", "in", group), where("visibility", "==", "friends")),
+    );
+    return snap.docs;
+  } catch {
+    const snaps = await Promise.all(
+      group.map((f) =>
+        getDocs(query(collection(db, "trips"), where("ownerId", "==", f), where("visibility", "==", "friends"))).catch(
+          () => null,
+        ),
+      ),
+    );
+    return snaps.flatMap((s) => s?.docs ?? []);
+  }
+}
+
+export function fetchFriendTrips(friendIds: string[], myUid: string): Promise<Trip[]> {
+  const cached = cachedFriendTrips(friendIds, myUid);
+  if (cached) return Promise.resolve(cached);
+  const key = friendTripsKey(friendIds, myUid);
+  if (friendTripsInFlight?.key === key) return friendTripsInFlight.promise; // share a request already on its way
+  const promise = loadFriendTrips(friendIds, myUid, key).finally(() => {
+    if (friendTripsInFlight?.promise === promise) friendTripsInFlight = null;
+  });
+  friendTripsInFlight = { key, promise };
+  return promise;
+}
+
+async function loadFriendTrips(friendIds: string[], myUid: string, key: string): Promise<Trip[]> {
+  const groups: string[][] = [];
+  for (let i = 0; i < friendIds.length; i += 10) groups.push(friendIds.slice(i, i + 10));
+  const [selected, ...byGroup] = await Promise.all([
+    getDocs(query(collection(db, "trips"), where("viewerIds", "array-contains", myUid)))
+      .then((s) => s.docs)
+      .catch(() => []),
+    ...groups.map(friendsVisibleTrips),
   ]);
   const map = new Map<string, Trip>();
-  results.forEach((snap) => snap?.forEach((d) => map.set(d.id, asTrip(d))));
-  return [...map.values()].filter((t) => !t.memberIds.includes(myUid));
+  [...selected, ...byGroup.flat()].forEach((d) => map.set(d.id, asTrip(d)));
+  const trips = [...map.values()].filter((t) => !t.memberIds.includes(myUid));
+  friendTripsCache = { key, at: Date.now(), trips };
+  return trips;
 }
 
 export async function fetchUserTrips(ownerId: string, myUid: string): Promise<Trip[]> {
@@ -473,9 +567,12 @@ export async function updatePlace(tripId: string, placeId: string, uid: string, 
 }
 
 export async function deletePlace(tripId: string, place: Place, uid: string) {
-  const costs = await getDocs(query(expensesRef(tripId), where("placeId", "==", place.id))).catch(() => null);
+  const [costs, comments] = await Promise.all([
+    getDocs(query(expensesRef(tripId), where("placeId", "==", place.id))).catch(() => null),
+    getDocs(query(commentsRef(tripId), where("placeId", "==", place.id))).catch(() => null),
+  ]);
   const batch = writeBatch(db);
-  costs?.docs.slice(0, 400).forEach((d) => batch.delete(d.ref));
+  [...(costs?.docs ?? []), ...(comments?.docs ?? [])].slice(0, 400).forEach((d) => batch.delete(d.ref));
   batch.delete(doc(db, "trips", tripId, "places", place.id));
   batch.update(doc(db, "trips", tripId), { placeCount: increment(-1), updatedAt: serverTimestamp() });
   await batch.commit();
@@ -499,6 +596,51 @@ export async function toggleLike(tripId: string, place: Place, uid: string) {
   await updateDoc(doc(db, "trips", tripId, "places", place.id), {
     likes: liked ? arrayRemove(uid) : arrayUnion(uid),
   });
+}
+
+// ---------- comments ----------
+export function commentsRef(tripId: string) {
+  return collection(db, "trips", tripId, "comments");
+}
+
+export function asComment(d: QueryDocumentSnapshot<DocumentData>): Comment {
+  const x = d.data({ serverTimestamps: "estimate" });
+  return { id: d.id, placeId: x.placeId ?? "", text: x.text ?? "", authorId: x.authorId ?? "", createdAt: x.createdAt };
+}
+
+/** One-time read of a place's comments, oldest first (no listener, to keep reads low). */
+export async function fetchComments(tripId: string, placeId: string): Promise<Comment[]> {
+  const snap = await getDocs(query(commentsRef(tripId), where("placeId", "==", placeId)));
+  return snap.docs.map(asComment).sort((a, b) => (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0));
+}
+
+/**
+ * Saves a comment and bumps the place's commentCount in one batch.
+ * Returns the comment so the UI can show it without reading it back.
+ */
+export async function addComment(tripId: string, uid: string, place: Place, text: string, isMember: boolean): Promise<Comment | null> {
+  const clean = text.trim().slice(0, 1000);
+  if (!clean) return null;
+  const ref = doc(commentsRef(tripId));
+  const batch = writeBatch(db);
+  batch.set(ref, { placeId: place.id, text: clean, authorId: uid, createdAt: serverTimestamp() });
+  batch.update(doc(db, "trips", tripId, "places", place.id), { commentCount: increment(1) });
+  await batch.commit();
+  // Only members may write to the activity feed.
+  if (isMember) logActivity(tripId, uid, "commented", `commented on ${place.name}`, "💬");
+  return { id: ref.id, placeId: place.id, text: clean, authorId: uid, createdAt: Timestamp.now() };
+}
+
+/** Fixes a place's commentCount when it has drifted (e.g. comments made before the count existed). */
+export async function syncCommentCount(tripId: string, placeId: string, count: number) {
+  await updateDoc(doc(db, "trips", tripId, "places", placeId), { commentCount: count });
+}
+
+export async function deleteComment(tripId: string, placeId: string, commentId: string) {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, "trips", tripId, "comments", commentId));
+  batch.update(doc(db, "trips", tripId, "places", placeId), { commentCount: increment(-1) });
+  await batch.commit();
 }
 
 // ---------- expenses ----------
@@ -542,4 +684,15 @@ export function formatBaht(n: number) {
 
 export const qExpenses = (tripId: string) => query(expensesRef(tripId), orderBy("createdAt"));
 export const qPlaces = (tripId: string) => query(collection(db, "trips", tripId, "places"), orderBy("order"));
-export const qActivity = (tripId: string) => query(activityRef(tripId), orderBy("createdAt", "desc"), limit(40));
+export const ACTIVITY_PAGE = 20;
+export const qActivity = (tripId: string) => query(activityRef(tripId), orderBy("createdAt", "desc"), limit(ACTIVITY_PAGE));
+
+/** One-time read of the page of activity older than `before`. */
+export async function fetchOlderActivity(tripId: string, before: Timestamp): Promise<Activity[]> {
+  const snap = await getDocs(query(activityRef(tripId), orderBy("createdAt", "desc"), startAfter(before), limit(ACTIVITY_PAGE)));
+  return snap.docs.map(asActivity);
+}
+
+export function asActivity(d: QueryDocumentSnapshot<DocumentData>): Activity {
+  return { id: d.id, ...(d.data({ serverTimestamps: "estimate" }) as Omit<Activity, "id">) };
+}

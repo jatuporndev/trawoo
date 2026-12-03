@@ -12,6 +12,7 @@ rules_version = '2';
 //   trips/{tripId}/places/{id}    itinerary stops
 //   trips/{tripId}/activity/{id}  append-only timeline
 //   trips/{tripId}/expenses/{id}  costs in baht, per place or general (placeId "")
+//   trips/{tripId}/comments/{id}  comments on a place (placeId)
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -160,7 +161,7 @@ service cloud.firestore {
       match /places/{placeId} {
         function validPlace(d) {
           return d.keys().hasOnly(['name', 'url', 'address', 'lat', 'lng', 'note', 'date', 'time',
-                                   'emoji', 'order', 'likes', 'createdBy', 'createdAt', 'updatedAt'])
+                                   'emoji', 'order', 'likes', 'commentCount', 'createdBy', 'createdAt', 'updatedAt'])
             && d.name is string && d.name.size() > 0 && d.name.size() <= 200
             && shortString(d.url, 2000)
             && shortString(d.address, 300)
@@ -171,7 +172,8 @@ service cloud.firestore {
             && shortString(d.time, 5)
             && shortString(d.emoji, 32)
             && d.order is number
-            && d.likes is list && d.likes.size() <= 100;
+            && d.likes is list && d.likes.size() <= 100
+            && (!('commentCount' in d) || d.commentCount is int);
         }
 
         allow read: if signedIn() && canView(tripData(tripId));
@@ -193,6 +195,10 @@ service cloud.firestore {
                   || (resource.data.likes.removeAll(incoming().likes) == [me()]
                     && incoming().likes.removeAll(resource.data.likes).size() == 0)
                 ))
+            // commenting / deleting a comment moves the count by one
+            || (canView(tripData(tripId))
+                && incoming().diff(resource.data).affectedKeys().hasOnly(['commentCount'])
+                && incoming().commentCount - resource.data.get('commentCount', 0) in [1, -1])
           );
 
         allow delete: if signedIn() && isMember(tripData(tripId));
@@ -215,6 +221,20 @@ service cloud.firestore {
           && validExpense(incoming())
           && incoming().createdBy == resource.data.createdBy;
         allow delete: if signedIn() && isMember(tripData(tripId));
+      }
+
+      match /comments/{commentId} {
+        // anyone who can see the trip can read and comment
+        allow read: if signedIn() && canView(tripData(tripId));
+        allow create: if signedIn() && canView(tripData(tripId))
+          && incoming().keys().hasOnly(['placeId', 'text', 'authorId', 'createdAt'])
+          && incoming().authorId == me()
+          && incoming().text is string && incoming().text.size() > 0 && incoming().text.size() <= 1000
+          && shortString(incoming().placeId, 100)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        // your own comment; members clean up when removing a place or the trip
+        allow delete: if signedIn() && (resource.data.authorId == me() || isMember(tripData(tripId)));
       }
 
       match /activity/{activityId} {

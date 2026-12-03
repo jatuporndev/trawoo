@@ -41,6 +41,7 @@ export interface Place {
   emoji: string;
   order: number;
   likes: string[];
+  commentCount?: number; // undefined on places from before comments existed
   createdBy: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
@@ -52,6 +53,14 @@ export interface Expense {
   label: string;
   placeId: string; // "" = not tied to a place (tolls, fuel…)
   createdBy: string;
+  createdAt?: Timestamp;
+}
+
+export interface Comment {
+  id: string;
+  placeId: string;
+  text: string;
+  authorId: string;
   createdAt?: Timestamp;
 }
 

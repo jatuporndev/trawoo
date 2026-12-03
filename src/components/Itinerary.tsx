@@ -17,15 +17,14 @@ import {
 } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { motion } from "motion/react";
-import { GripVertical, Heart, Navigation, Plus, Wallet } from "lucide-react";
-import { useAuth } from "@/lib/auth";
-import { formatBaht, savePlaceOrder, toggleLike } from "@/lib/db";
+import { ChevronRight, GripVertical, Heart, LocateFixed, MessageCircle, Navigation, Plus, Wallet } from "lucide-react";
+import { formatBaht, savePlaceOrder } from "@/lib/db";
 import { formatTime } from "@/lib/dates";
 import { placeMapsLink, routeLink } from "@/lib/maps";
 import type { Place, UserProfile } from "@/lib/types";
 import { GoogleMapsIcon } from "./ui";
 import { useToast } from "./Toast";
+import { Sheet } from "./Sheet";
 
 export interface DayGroup {
   id: string; // date string or "none"
@@ -255,7 +254,7 @@ function DayColumn({
   onCosts: (p: Place) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: group.id, disabled: !canEdit });
-  const route = routeLink(places);
+  const [routing, setRouting] = useState(false);
 
   if (!canEdit && places.length === 0) return null;
 
@@ -268,16 +267,14 @@ function DayColumn({
             <span className="text-sm font-medium text-muted">{group.sub}</span>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            {route && (
-              <a
-                href={route}
-                target="_blank"
-                rel="noopener noreferrer"
+            {places.length > 0 && (
+              <button
+                onClick={() => setRouting(true)}
                 className="btn btn-ghost btn-sm !px-2.5 text-[13px]"
                 title="Route this day in Google Maps"
               >
                 <Navigation size={14} /> Route
-              </a>
+              </button>
             )}
             {canEdit && (
               <button className="icon-btn !h-9 !w-9" onClick={onAdd} aria-label={`Add to ${group.title}`}>
@@ -287,6 +284,7 @@ function DayColumn({
           </div>
         </header>
       )}
+      <RouteSheet open={routing} onClose={() => setRouting(false)} places={places} title={group.title} />
       <SortableContext id={group.id} items={ids} strategy={verticalListSortingStrategy}>
         <div
           ref={setNodeRef}
@@ -405,9 +403,7 @@ function PlaceCardView({
   canSpend?: boolean;
   onCosts?: () => void;
 }) {
-  const { user } = useAuth();
-  const liked = !!user && place.likes.includes(user.uid);
-
+  const comments = Math.max(0, place.commentCount ?? 0);
   return (
     <div
       role="button"
@@ -437,8 +433,18 @@ function PlaceCardView({
         <h4 className="line-clamp-2 text-[15px] font-semibold leading-snug text-ink">{place.name}</h4>
         {place.address && <p className="truncate text-[13px] text-muted">{place.address}</p>}
         {place.note && <p className="mt-1 line-clamp-2 text-[13.5px] leading-snug text-forest/75">{place.note}</p>}
-        <p className={`mt-1 text-[12px] tabular-nums ${cost > 0 ? "font-semibold text-forest" : "font-medium text-muted"}`}>
-          {formatBaht(cost)}
+        <p className="mt-1 flex items-center gap-2.5 text-[12px] tabular-nums">
+          <span className={cost > 0 ? "font-semibold text-forest" : "font-medium text-muted"}>{formatBaht(cost)}</span>
+          {place.likes.length > 0 && (
+            <span className="inline-flex items-center gap-1 font-medium text-muted" aria-label={`${place.likes.length} likes`}>
+              <Heart size={12} strokeWidth={2.25} /> {place.likes.length}
+            </span>
+          )}
+          {comments > 0 && (
+            <span className="inline-flex items-center gap-1 font-medium text-muted" aria-label={`${comments} comments`}>
+              <MessageCircle size={12} strokeWidth={2.25} /> {comments}
+            </span>
+          )}
         </p>
       </div>
       <div className="flex shrink-0 items-center" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
@@ -446,30 +452,12 @@ function PlaceCardView({
           <button
             type="button"
             onClick={onCosts}
-            className={`grid h-10 w-10 place-items-center rounded-full transition-colors ${
-              cost > 0 ? "text-forest" : "text-forest/40 hover:text-forest"
-            }`}
+            className="grid h-10 w-10 place-items-center rounded-full text-forest/40 transition-colors hover:text-forest"
             aria-label={cost > 0 ? `Costs: ${formatBaht(cost)}` : "Add a cost"}
             title={cost > 0 ? "Costs" : "Add a cost"}
           >
             <Wallet size={17} strokeWidth={2.25} />
           </button>
-        )}
-        {(canLike || place.likes.length > 0) && (
-          <motion.button
-            whileTap={{ scale: 0.75 }}
-            disabled={!canLike}
-            onClick={() => user && toggleLike(tripId, place, user.uid).catch(() => {})}
-            className={`flex h-10 min-w-10 items-center justify-center gap-1 rounded-full px-2 text-[13px] font-bold transition-colors ${
-              liked ? "text-pink" : "text-forest/40 hover:text-pink"
-            }`}
-            aria-label={liked ? "Unlike" : "Like"}
-          >
-            <motion.span key={String(liked)} initial={{ scale: liked ? 0.4 : 1 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 600, damping: 12 }}>
-              <Heart size={17} fill={liked ? "currentColor" : "none"} strokeWidth={2.25} />
-            </motion.span>
-            {place.likes.length > 0 && place.likes.length}
-          </motion.button>
         )}
         <a
           href={placeMapsLink(place)}
@@ -483,5 +471,44 @@ function PlaceCardView({
         </a>
       </div>
     </div>
+  );
+}
+
+function RouteSheet({ open, onClose, places, title }: { open: boolean; onClose: () => void; places: Place[]; title: string }) {
+  const fromHere = routeLink(places, "here");
+  const fromFirst = routeLink(places, "first");
+  const first = places[0];
+  const option = (href: string, icon: React.ReactNode, label: string, sub: string) => (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={onClose}
+      className="flex min-h-16 items-center gap-3.5 px-4 py-3 transition-colors hover:bg-cream active:bg-cream"
+    >
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-cream text-forest">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-semibold text-forest">{label}</span>
+        <span className="block truncate text-[13px] text-muted">{sub}</span>
+      </span>
+      <ChevronRight size={18} className="shrink-0 text-forest/30" />
+    </a>
+  );
+  const stops = `${places.length} ${places.length === 1 ? "stop" : "stops"}`;
+
+  return (
+    <Sheet open={open} onClose={onClose} title={`Route ${title}`}>
+      <div className="pt-1">
+        <div className="card divide-y divide-sand overflow-hidden">
+          {fromHere && option(fromHere, <LocateFixed size={19} />, "Start from my location", `Navigate now · ${stops}`)}
+          {fromFirst &&
+            first &&
+            option(fromFirst, <span className="text-[13px] font-bold">1</span>, `Start from ${first.name}`, "See the whole day's route")}
+        </div>
+        <p className="mt-3 flex items-center gap-1.5 text-xs text-muted">
+          <GoogleMapsIcon size={13} /> Opens in Google Maps{places.length > 10 ? " · first 10 stops" : ""}
+        </p>
+      </div>
+    </Sheet>
   );
 }

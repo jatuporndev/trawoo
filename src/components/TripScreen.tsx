@@ -19,7 +19,7 @@ import {
 import { useAuth } from "@/lib/auth";
 import { useSocial } from "@/lib/social";
 import { useActivity, useExpenses, usePlaces, useProfiles, useTrip } from "@/lib/hooks";
-import { deleteTrip, duplicateTrip, formatBaht, leaveTrip, updateTrip, type PlaceInput } from "@/lib/db";
+import { deleteTrip, duplicateTrip, formatBaht, leaveTrip, updateTrip, type PlaceInput, fetchComments, syncCommentCount } from "@/lib/db";
 import {
   countdownLabel,
   dayRange,
@@ -31,7 +31,7 @@ import {
   tripPhase,
 } from "@/lib/dates";
 import { extractUrl, isMapsUrl, resolvePlaceInput } from "@/lib/maps";
-import type { Activity, Expense, Place, Trip, UserProfile } from "@/lib/types";
+import type { Activity, Expense, Place, Trip, UserProfile, Comment } from "@/lib/types";
 import { Itinerary, type DayGroup } from "./Itinerary";
 import { PlaceEditor, type DayOption } from "./PlaceEditor";
 import { TripEditor } from "./TripEditor";
@@ -66,7 +66,7 @@ export function TripScreen({ id }: { id: string }) {
       </div>
     );
 
-  return <TripView trip={trip} places={places} placesLoaded={loaded} activity={activity} expenses={expenses} uid={user.uid} />;
+  return <TripView trip={trip} places={places} placesLoaded={loaded} activity={activity.items} moreActivity={activity.hasMore ? activity.loadMore : undefined} loadingActivity={activity.loadingMore} expenses={expenses} uid={user.uid} />;
 }
 
 function TripView({
@@ -74,6 +74,8 @@ function TripView({
   places,
   placesLoaded,
   activity,
+  moreActivity,
+  loadingActivity,
   expenses,
   uid,
 }: {
@@ -81,6 +83,8 @@ function TripView({
   places: Place[];
   placesLoaded: boolean;
   activity: Activity[];
+  moreActivity?: () => void;
+  loadingActivity: boolean;
   expenses: Expense[];
   uid: string;
 }) {
@@ -109,6 +113,33 @@ function TripView({
     expenses.forEach((e) => m.set(e.placeId, (m.get(e.placeId) ?? 0) + e.amount));
     return m;
   }, [expenses]);
+
+  // The sheet follows the live place, so likes and edits show up while it's open.
+  const sheetPlace = placeSheet?.place ? (places.find((p) => p.id === placeSheet.place!.id) ?? placeSheet.place) : null;
+
+  // Comments are read once per place when its sheet opens, then kept here.
+  // Posting and deleting update this cache directly, so nothing is read back.
+  const [commentCache, setCommentCache] = useState<Map<string, Comment[]>>(() => new Map());
+  const setPlaceComments = (placeId: string, fn: (list: Comment[]) => Comment[]) =>
+    setCommentCache((m) => new Map(m).set(placeId, fn(m.get(placeId) ?? [])));
+  const sheetPlaceId = sheetPlace?.id;
+  const sheetCommentCount = sheetPlace?.commentCount;
+  useEffect(() => {
+    if (!sheetPlaceId || commentCache.has(sheetPlaceId)) return;
+    if (sheetCommentCount === 0) {
+      setPlaceComments(sheetPlaceId, () => []); // known empty: skip the read
+      return;
+    }
+    fetchComments(trip.id, sheetPlaceId)
+      .then((list) => {
+        setPlaceComments(sheetPlaceId, () => list);
+        // Repair a drifted count (one write, only when it's wrong).
+        if (isMember && sheetCommentCount !== list.length) syncCommentCount(trip.id, sheetPlaceId, list.length).catch(() => {});
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheetPlaceId]);
+  const sheetComments = sheetPlaceId ? (commentCache.get(sheetPlaceId) ?? null) : null;
 
   const sheetCosts = useMemo(() => {
     if (!costSheet) return [];
@@ -178,7 +209,7 @@ function TripView({
       onEdit={() => setEditingTrip(true)}
     />
   );
-  const feed = <ActivityFeed items={activity} profiles={profiles} uid={uid} />;
+  const feed = <ActivityFeed items={activity} profiles={profiles} uid={uid} onMore={moreActivity} loadingMore={loadingActivity} />;
 
   return (
     <div className="mx-auto max-w-6xl px-5 pt-[max(0.5rem,env(safe-area-inset-top))] md:px-10 md:pt-8">
@@ -325,12 +356,15 @@ function TripView({
         open={!!placeSheet}
         onClose={() => setPlaceSheet(null)}
         tripId={trip.id}
-        place={placeSheet?.place ?? null}
+        place={sheetPlace}
         prefill={placeSheet?.prefill ?? null}
         dayOptions={dayOptions}
         freeDates={days.length === 0}
         canEdit={isMember}
         nextOrder={nextOrder}
+        comments={sheetComments}
+        onCommentPosted={(c) => setPlaceComments(c.placeId, (list) => (list.some((x) => x.id === c.id) ? list : [...list, c]))}
+        onCommentDeleted={(placeId, cid) => setPlaceComments(placeId, (list) => list.filter((x) => x.id !== cid))}
       />
       <ExpenseSheet
         open={!!costSheet}
@@ -572,7 +606,19 @@ function Spending({
 }
 
 // ---------- Activity ----------
-function ActivityFeed({ items, profiles, uid }: { items: Activity[]; profiles: Map<string, UserProfile>; uid: string }) {
+function ActivityFeed({
+  items,
+  profiles,
+  uid,
+  onMore,
+  loadingMore,
+}: {
+  items: Activity[];
+  profiles: Map<string, UserProfile>;
+  uid: string;
+  onMore?: () => void;
+  loadingMore: boolean;
+}) {
   return (
     <section>
       <h3 className="mb-3 font-display text-xl font-semibold text-forest">Activity</h3>
@@ -601,6 +647,11 @@ function ActivityFeed({ items, profiles, uid }: { items: Activity[]; profiles: M
               );
             })}
         </ol>
+      )}
+      {onMore && items.length > 0 && (
+        <button type="button" onClick={onMore} disabled={loadingMore} className="btn btn-ghost btn-sm mt-3 w-full text-[13px]">
+          {loadingMore ? "Loading…" : "Show older"}
+        </button>
       )}
     </section>
   );

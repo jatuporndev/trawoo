@@ -5,7 +5,7 @@ import { Search, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useSocial } from "@/lib/social";
 import { useProfiles } from "@/lib/hooks";
-import { fetchFriendTrips } from "@/lib/db";
+import { cachedFriendTrips, fetchFriendTrips } from "@/lib/db";
 import { tripPhase, type TripPhase } from "@/lib/dates";
 import type { Trip } from "@/lib/types";
 import { TripCard, TripCardSkeleton } from "./TripCard";
@@ -33,7 +33,9 @@ export function HomeScreen() {
   const createTrip = useCreateTrip();
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
-  const [friendTrips, setFriendTrips] = useState<Trip[] | null>(null);
+  const [friendTrips, setFriendTrips] = useState<Trip[] | null>(() =>
+    user ? cachedFriendTrips(friendIds, user.uid) : null,
+  );
 
   const friendKey = friendIds.join(",");
   useEffect(() => {

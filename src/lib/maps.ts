@@ -177,14 +177,23 @@ function stop(p: { name: string; address: string; lat: number | null; lng: numbe
   return p.address ? `${p.name}, ${p.address}` : p.name;
 }
 
-/** Multi-stop directions for a day (Google allows up to ~9 waypoints). */
-export function routeLink(places: { name: string; address: string; lat: number | null; lng: number | null }[]): string | null {
-  if (places.length < 2) return null;
-  const list = places.slice(0, 11);
-  const origin = stop(list[0]);
-  const destination = stop(list[list.length - 1]);
-  const waypoints = list.slice(1, -1).map(stop).join("|");
-  const params = new URLSearchParams({ api: "1", origin, destination });
+/**
+ * Multi-stop directions for a day (Google allows up to 9 waypoints).
+ * "here": no origin, so Google starts from the phone's location and can navigate right away.
+ * "first": starts at the first place; Google shows the route but can't navigate from elsewhere.
+ */
+export function routeLink(
+  places: { name: string; address: string; lat: number | null; lng: number | null }[],
+  from: "here" | "first",
+): string | null {
+  if (places.length < (from === "first" ? 2 : 1)) return null;
+  const list = from === "first" ? places.slice(0, 11) : places.slice(0, 10);
+  const stops = from === "first" ? list.slice(1) : list;
+  const destination = stop(stops[stops.length - 1]);
+  const waypoints = stops.slice(0, -1).map(stop).join("|");
+  const params = new URLSearchParams({ api: "1", destination });
+  if (from === "first") params.set("origin", stop(list[0]));
   if (waypoints) params.set("waypoints", waypoints);
+  if (from === "here") params.set("dir_action", "navigate");
   return `https://www.google.com/maps/dir/?${params.toString()}`;
 }
