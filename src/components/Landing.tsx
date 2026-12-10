@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { Spinner, Wordmark } from "./ui";
+import { useT, type MsgKey } from "@/lib/i18n";
 
 function GoogleG() {
   return (
@@ -21,16 +22,17 @@ const STOPS = [
   { e: "🌃", n: "Shibuya Sky", t: "6:30pm", liked: 4 },
 ];
 
-const STEPS = [
-  ["Paste a Maps link", "We grab the name and pin."],
-  ["Drag to plan", "Shuffle stops between days."],
-  ["Bring your crew", "Friends edit the same plan in real time."],
+const STEPS: [MsgKey, MsgKey][] = [
+  ["social.landing.step1Title", "social.landing.step1Body"],
+  ["social.landing.step2Title", "social.landing.step2Body"],
+  ["social.landing.step3Title", "social.landing.step3Body"],
 ];
 
 export function Landing() {
   const { signIn } = useAuth();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const { t } = useT();
 
   const go = async () => {
     setBusy(true);
@@ -39,7 +41,7 @@ export function Landing() {
       await signIn();
     } catch (e) {
       console.error(e);
-      setErr("Sign-in didn't go through. Try again?");
+      setErr(t("social.landing.signInFailed"));
     } finally {
       setBusy(false);
     }
@@ -50,17 +52,17 @@ export function Landing() {
       <header className="mx-auto flex max-w-5xl items-center justify-between px-6 pt-[max(1.5rem,env(safe-area-inset-top))] md:px-10 md:pt-8">
         <Wordmark size="text-[2rem]" />
         <button className="btn btn-ghost btn-sm max-sm:!hidden" onClick={go}>
-          Sign in
+          {t("social.landing.signIn")}
         </button>
       </header>
 
       <main className="mx-auto grid max-w-5xl items-center gap-10 px-6 pb-12 pt-10 md:grid-cols-[1.1fr_1fr] md:gap-12 md:px-10 md:pt-16">
         <section>
           <h1 className="font-display text-5xl font-semibold leading-[1] text-forest sm:text-6xl lg:text-7xl">
-            Plan trips with your friends.
+            {t("social.landing.headline")}
           </h1>
           <p className="mt-5 max-w-md text-lg leading-relaxed text-forest/75">
-            Drop in Google Maps links, shape the days, and let your friends pile on.
+            {t("social.landing.lede")}
           </p>
           <div className="mt-7 flex flex-col gap-3 sm:items-start">
             <button className="btn btn-forest h-14 px-7 text-base" onClick={go} disabled={busy}>
@@ -71,7 +73,7 @@ export function Landing() {
                   <GoogleG />
                 </span>
               )}
-              Continue with Google
+              {t("social.landing.google")}
             </button>
             {err && <p className="text-sm font-semibold text-pink-deep">{err}</p>}
           </div>
@@ -82,11 +84,11 @@ export function Landing() {
           <div className="flex items-center gap-3 border-b border-sand pb-3.5">
             <span className="grid h-12 w-12 place-items-center rounded-xl bg-sand/60 text-[1.7rem]">🗼</span>
             <span className="min-w-0 flex-1">
-              <span className="block font-display text-xl font-semibold leading-tight text-forest">Tokyo, finally</span>
-              <span className="text-sm text-muted">Apr 3 – 10 · 14 places</span>
+              <span className="block font-display text-xl font-semibold leading-tight text-forest">{t("social.landing.demoTitle")}</span>
+              <span className="text-sm text-muted">{t("social.landing.demoMeta")}</span>
             </span>
           </div>
-          <p className="mb-2 mt-3.5 text-[13px] font-semibold text-forest">Day 2 · Sat</p>
+          <p className="mb-2 mt-3.5 text-[13px] font-semibold text-forest">{t("social.landing.demoDay")}</p>
           <div className="flex flex-col gap-2">
             {STOPS.map((s) => (
               <div key={s.n} className="flex items-center gap-3 rounded-xl bg-cream px-3 py-2.5">
@@ -104,12 +106,12 @@ export function Landing() {
 
       <footer className="mx-auto max-w-5xl px-6 pb-10 md:px-10">
         <ol className="grid gap-6 border-t border-forest/15 pt-8 sm:grid-cols-3 sm:gap-10">
-          {STEPS.map(([t, b], i) => (
-            <li key={t} className="flex items-baseline gap-4">
+          {STEPS.map(([title, body], i) => (
+            <li key={title} className="flex items-baseline gap-4">
               <span className="w-5 shrink-0 font-display text-3xl font-medium leading-none text-pink">{i + 1}</span>
               <span>
-                <span className="block font-display text-xl font-semibold leading-tight text-forest">{t}</span>
-                <span className="mt-1 block text-[15px] text-forest/60">{b}</span>
+                <span className="block font-display text-xl font-semibold leading-tight text-forest">{t(title)}</span>
+                <span className="mt-1 block text-[15px] text-forest/60">{t(body)}</span>
               </span>
             </li>
           ))}

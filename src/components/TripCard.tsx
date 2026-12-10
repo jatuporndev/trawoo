@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { countdownLabel, formatRange, tripPhase } from "@/lib/dates";
 import type { Trip, UserProfile } from "@/lib/types";
+import { useT } from "@/lib/i18n";
 import { Avatar, AvatarStack, VisibilityTag } from "./ui";
 
 export function TripCard({
@@ -14,6 +15,7 @@ export function TripCard({
   profiles: Map<string, UserProfile>;
   showOwner?: boolean;
 }) {
+  const { t } = useT();
   const phase = tripPhase(trip.startDate, trip.endDate);
   const owner = profiles.get(trip.ownerId);
   return (
@@ -35,7 +37,7 @@ export function TripCard({
           </span>
         </div>
         <p className="mt-0.5 text-sm text-muted">
-          {formatRange(trip.startDate, trip.endDate)} · {trip.placeCount} {trip.placeCount === 1 ? "place" : "places"}
+          {formatRange(trip.startDate, trip.endDate)} · {t(trip.placeCount === 1 ? "trip.placeCount_one" : "trip.placeCount_other", { n: trip.placeCount })}
         </p>
         <div className="mt-2 flex items-center gap-2">
           {showOwner && owner ? (

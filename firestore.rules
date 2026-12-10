@@ -11,8 +11,11 @@ rules_version = '2';
 //   trips/{tripId}                trip + visibility
 //   trips/{tripId}/places/{id}    itinerary stops
 //   trips/{tripId}/activity/{id}  append-only timeline
-//   trips/{tripId}/expenses/{id}  costs in baht, per place or general (placeId "")
+//   trips/{tripId}/expenses/{id}  costs in baht, per place or general (placeId ""), paidBy, splitWith ([] = crew)
+//   trips/{tripId}/payments/{id}  paybacks between the crew (from → to)
 //   trips/{tripId}/comments/{id}  comments on a place (placeId)
+//   payQrs/{uid}                  PromptPay QR picture (you + friends)
+//   trips/{tripId}/payQrs/{uid}   copy of a member's PromptPay QR (the crew)
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -41,6 +44,14 @@ service cloud.firestore {
     }
 
     function shortString(v, max) { return v is string && v.size() <= max; }
+
+    // A PromptPay QR picture as a small JPEG/PNG/WebP data URL.
+    function validPayQr(d) {
+      return d.keys().hasOnly(['image', 'rev', 'updatedAt'])
+        && d.image is string && d.image.size() <= 400000
+        && d.image.matches('data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+')
+        && d.rev is int;
+    }
 
     // ---------- users ----------
     match /users/{uid} {
@@ -79,6 +90,15 @@ service cloud.firestore {
         && request.auth.token.email.lower() == email
         && incoming().keys().hasOnly(['uid'])
         && incoming().uid == me();
+    }
+
+    // ---------- PromptPay QR ----------
+    // The picture carries a phone or ID number, so it lives apart from the
+    // public profile: only you and your friends read it.
+    match /payQrs/{uid} {
+      allow read: if isMe(uid) || (signedIn() && areFriends(me(), uid));
+      allow create, update: if isMe(uid) && validPayQr(incoming());
+      allow delete: if isMe(uid);
     }
 
     // ---------- friends ----------
@@ -120,7 +140,7 @@ service cloud.firestore {
     match /trips/{tripId} {
       function validTrip(d) {
         return d.keys().hasOnly(['ownerId', 'name', 'emoji', 'description', 'startDate', 'endDate',
-                                 'visibility', 'memberIds', 'viewerIds', 'placeCount', 'createdAt', 'updatedAt'])
+                                 'visibility', 'memberIds', 'viewerIds', 'placeCount', 'otherSplit', 'createdAt', 'updatedAt'])
           && d.name is string && d.name.size() > 0 && d.name.size() <= 80
           && shortString(d.emoji, 32)
           && shortString(d.description, 2000)
@@ -131,7 +151,8 @@ service cloud.firestore {
           && d.ownerId in d.memberIds
           && d.viewerIds is list && d.viewerIds.size() <= 100
           && (d.visibility == 'selected' || d.viewerIds.size() == 0)
-          && d.placeCount is int && d.placeCount >= 0;
+          && d.placeCount is int && d.placeCount >= 0
+          && (!('otherSplit' in d) || (d.otherSplit is list && d.otherSplit.size() <= 30));
       }
 
       allow read: if signedIn() && canView(resource.data);
@@ -149,7 +170,7 @@ service cloud.firestore {
           // collaborators: plan, but not sharing settings
           || (isMember(resource.data)
               && incoming().diff(resource.data).affectedKeys()
-                   .hasOnly(['name', 'emoji', 'description', 'startDate', 'endDate', 'placeCount', 'updatedAt']))
+                   .hasOnly(['name', 'emoji', 'description', 'startDate', 'endDate', 'placeCount', 'otherSplit', 'updatedAt']))
           // collaborators: leave the trip
           || (isMember(resource.data)
               && incoming().diff(resource.data).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
@@ -161,7 +182,7 @@ service cloud.firestore {
       match /places/{placeId} {
         function validPlace(d) {
           return d.keys().hasOnly(['name', 'url', 'address', 'lat', 'lng', 'note', 'date', 'time',
-                                   'emoji', 'order', 'likes', 'commentCount', 'createdBy', 'createdAt', 'updatedAt'])
+                                   'emoji', 'order', 'likes', 'commentCount', 'goers', 'createdBy', 'createdAt', 'updatedAt'])
             && d.name is string && d.name.size() > 0 && d.name.size() <= 200
             && shortString(d.url, 2000)
             && shortString(d.address, 300)
@@ -173,7 +194,8 @@ service cloud.firestore {
             && shortString(d.emoji, 32)
             && d.order is number
             && d.likes is list && d.likes.size() <= 100
-            && (!('commentCount' in d) || d.commentCount is int);
+            && (!('commentCount' in d) || d.commentCount is int)
+            && (!('goers' in d) || (d.goers is list && d.goers.size() <= 30));
         }
 
         allow read: if signedIn() && canView(tripData(tripId));
@@ -206,10 +228,12 @@ service cloud.firestore {
 
       match /expenses/{expenseId} {
         function validExpense(d) {
-          return d.keys().hasOnly(['amount', 'label', 'placeId', 'createdBy', 'createdAt'])
+          return d.keys().hasOnly(['amount', 'label', 'placeId', 'paidBy', 'splitWith', 'createdBy', 'createdAt'])
             && d.amount is number && d.amount > 0 && d.amount < 1000000000
             && shortString(d.label, 100)
-            && shortString(d.placeId, 100);
+            && shortString(d.placeId, 100)
+            && (!('paidBy' in d) || shortString(d.paidBy, 128))
+            && (!('splitWith' in d) || (d.splitWith is list && d.splitWith.size() <= 30));
         }
 
         // anyone who can see the trip sees its costs
@@ -221,6 +245,23 @@ service cloud.firestore {
           && validExpense(incoming())
           && incoming().createdBy == resource.data.createdBy;
         allow delete: if signedIn() && isMember(tripData(tripId));
+      }
+
+      match /payments/{paymentId} {
+        // money between people: the crew only, not viewers
+        allow read: if signedIn() && isMember(tripData(tripId));
+        // only the payer or the person paid can mark it
+        allow create: if signedIn() && isMember(tripData(tripId))
+          && incoming().keys().hasOnly(['from', 'to', 'amount', 'scope', 'createdBy', 'createdAt'])
+          && incoming().createdBy == me()
+          && incoming().from is string && incoming().to is string
+          && incoming().from != incoming().to
+          && (incoming().from == me() || incoming().to == me())
+          && incoming().amount is number && incoming().amount > 0 && incoming().amount < 1000000000
+          && shortString(incoming().scope, 4000);
+        allow update: if false;
+        // undo your own mark; the owner cleans up when deleting the trip
+        allow delete: if signedIn() && (resource.data.createdBy == me() || tripData(tripId).ownerId == me());
       }
 
       match /comments/{commentId} {
@@ -235,6 +276,14 @@ service cloud.firestore {
         allow update: if false;
         // your own comment; members clean up when removing a place or the trip
         allow delete: if signedIn() && (resource.data.authorId == me() || isMember(tripData(tripId)));
+      }
+
+      match /payQrs/{uid} {
+        // a member's PromptPay QR, copied here so the crew can pay them back
+        allow read: if signedIn() && isMember(tripData(tripId));
+        allow create, update: if isMe(uid) && isMember(tripData(tripId)) && validPayQr(incoming());
+        // yours; the owner cleans up when taking someone off the crew or deleting the trip
+        allow delete: if isMe(uid) || (signedIn() && tripData(tripId).ownerId == me());
       }
 
       match /activity/{activityId} {

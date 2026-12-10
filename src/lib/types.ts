@@ -42,6 +42,7 @@ export interface Place {
   order: number;
   likes: string[];
   commentCount?: number; // undefined on places from before comments existed
+  goers: string[]; // who went, for splitting its costs; [] = the whole crew
   createdBy: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
@@ -52,6 +53,8 @@ export interface Expense {
   amount: number; // baht
   label: string;
   placeId: string; // "" = not tied to a place (tolls, fuel…)
+  paidBy: string; // who paid (not always who logged it); "" = not set yet
+  splitWith: string[]; // who shares it; [] = the whole crew
   createdBy: string;
   createdAt?: Timestamp;
 }
@@ -77,5 +80,15 @@ export interface FriendRequest {
   id: string;
   from: string;
   to: string;
+  createdAt?: Timestamp;
+}
+
+export interface Payment {
+  id: string;
+  from: string; // paid back by
+  to: string;
+  amount: number; // baht
+  scope: string; // "" = the whole trip; "places:…" on payments from the old pick-places view (still counted)
+  createdBy: string;
   createdAt?: Timestamp;
 }

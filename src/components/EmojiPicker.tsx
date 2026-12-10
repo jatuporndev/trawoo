@@ -4,6 +4,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Pencil, Search, X } from "lucide-react";
 import { ALL_EMOJIS, EMOJI_CATEGORIES } from "@/lib/emoji-data";
+import { useT, type MsgKey } from "@/lib/i18n";
+
+const CATEGORY_LABELS: Record<string, MsgKey> = {
+  recent: "trip.emoji.recent",
+  travel: "trip.emoji.cat.travel",
+  nature: "trip.emoji.cat.nature",
+  food: "trip.emoji.cat.food",
+  activity: "trip.emoji.cat.activity",
+  smileys: "trip.emoji.cat.smileys",
+  objects: "trip.emoji.cat.objects",
+  flags: "trip.emoji.cat.flags",
+};
 
 const RECENT_KEY = "trawoo:recent-emoji";
 
@@ -21,6 +33,7 @@ function pushRecent(e: string) {
 }
 
 export function EmojiGrid({ onPick, allowClear = false }: { onPick: (e: string) => void; allowClear?: boolean }) {
+  const { t } = useT();
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("recent");
   const [recent, setRecent] = useState<string[]>([]);
@@ -55,7 +68,7 @@ export function EmojiGrid({ onPick, allowClear = false }: { onPick: (e: string) 
         <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
         <input
           className="field !py-2.5 !pl-10"
-          placeholder="Search emoji"
+          placeholder={t("trip.emoji.search")}
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
@@ -76,7 +89,7 @@ export function EmojiGrid({ onPick, allowClear = false }: { onPick: (e: string) 
               }`}
             >
               <span>{c.icon}</span>
-              <span className="hidden sm:inline">{c.label}</span>
+              <span className="hidden sm:inline">{CATEGORY_LABELS[c.id] ? t(CATEGORY_LABELS[c.id]) : c.label}</span>
             </button>
           ))}
         </div>
@@ -88,7 +101,7 @@ export function EmojiGrid({ onPick, allowClear = false }: { onPick: (e: string) 
             type="button"
             onClick={() => onPick("")}
             className="grid aspect-square place-items-center rounded-xl text-muted transition hover:bg-sand"
-            aria-label="No emoji"
+            aria-label={t("trip.emoji.none")}
           >
             <X size={18} />
           </button>
@@ -104,7 +117,7 @@ export function EmojiGrid({ onPick, allowClear = false }: { onPick: (e: string) 
           </button>
         ))}
         {list.length === 0 && (
-          <p className="col-span-full py-8 text-center text-sm text-muted">No match. Try “beach” or “food”.</p>
+          <p className="col-span-full py-8 text-center text-sm text-muted">{t("trip.emoji.noMatch")}</p>
         )}
       </div>
     </div>
@@ -129,6 +142,7 @@ export function EmojiField({
   placeholder?: string;
   allowClear?: boolean;
 }) {
+  const { t } = useT();
   const dim = size === "lg" ? "h-14 w-14 text-[2rem] rounded-2xl" : "h-12 w-12 text-2xl rounded-xl";
   return (
     <motion.button
@@ -138,7 +152,7 @@ export function EmojiField({
       className={`relative grid shrink-0 place-items-center bg-paper shadow-[inset_0_0_0_1.5px_var(--color-sand-deep)] transition ${dim} ${
         open ? "!shadow-[inset_0_0_0_2px_var(--color-pink)]" : ""
       }`}
-      aria-label="Choose emoji"
+      aria-label={t("trip.emoji.choose")}
     >
       <AnimatePresence mode="popLayout">
         <motion.span

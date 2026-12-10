@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import { Check } from "lucide-react";
 import { useProfiles } from "@/lib/hooks";
 import { Avatar } from "./ui";
+import { useT } from "@/lib/i18n";
 
 export function FriendPicker({
   friendIds,
@@ -20,13 +21,14 @@ export function FriendPicker({
   disabledNote?: string;
 }) {
   const profiles = useProfiles(friendIds);
+  const { t } = useT();
 
   if (!friendIds.length) {
     return (
       <div className="rounded-2xl bg-paper p-4 text-sm text-muted shadow-[inset_0_0_0_1px_var(--color-sand)]">
-        No friends here yet.{" "}
+        {t("social.picker.none")}{" "}
         <Link href="/friends" className="font-semibold text-pink underline-offset-2 hover:underline">
-          Add some →
+          {t("social.picker.addSome")}
         </Link>
       </div>
     );

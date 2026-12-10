@@ -25,7 +25,7 @@ import {
 } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import { db } from "./firebase";
-import type { Activity, Comment, Expense, Place, Trip, UserProfile, Visibility } from "./types";
+import type { Activity, Comment, Expense, Payment, Place, Trip, UserProfile, Visibility } from "./types";
 
 // ---------- converters ----------
 export function asTrip(d: QueryDocumentSnapshot<DocumentData> | { id: string; data(): DocumentData | undefined }): Trip {
@@ -62,6 +62,7 @@ export function asPlace(d: QueryDocumentSnapshot<DocumentData>): Place {
     emoji: x.emoji ?? "",
     order: x.order ?? 0,
     likes: x.likes ?? [],
+    goers: x.goers ?? [],
     commentCount: typeof x.commentCount === "number" ? x.commentCount : undefined,
     createdBy: x.createdBy ?? "",
     createdAt: x.createdAt,
@@ -134,13 +135,13 @@ export async function ensureProfile(user: User): Promise<void> {
 export async function updateProfile(uid: string, current: UserProfile, next: { displayName: string; handle: string }) {
   const displayName = next.displayName.trim().slice(0, 60);
   const handle = next.handle.trim().toLowerCase();
-  if (!displayName) throw new Error("Name can't be empty");
-  if (!HANDLE_RE.test(handle)) throw new Error("Use 3–20 letters, numbers or _");
+  if (!displayName) throw new Error("name_empty");
+  if (!HANDLE_RE.test(handle)) throw new Error("handle_invalid");
 
   await runTransaction(db, async (tx) => {
     if (handle !== current.handle) {
       const h = await tx.get(doc(db, "handles", handle));
-      if (h.exists()) throw new Error("That username is taken");
+      if (h.exists()) throw new Error("handle_taken");
       tx.set(doc(db, "handles", handle), { uid });
       tx.delete(doc(db, "handles", current.handle));
     }
@@ -375,10 +376,16 @@ export async function updateTrip(trip: Trip, actorId: string, input: TripInput) 
   if (isOwner) {
     const added = clean.memberIds.filter((m) => !trip.memberIds.includes(m));
     if (added.length) logActivity(trip.id, actorId, "members_added", `invited ${added.length} friend${added.length > 1 ? "s" : ""}`, "💌");
+    // People taken off the crew stop sharing their PromptPay QR with it.
+    trip.memberIds
+      .filter((m) => !clean.memberIds.includes(m))
+      .forEach((m) => deleteDoc(tripPayQrRef(trip.id, m)).catch(() => {}));
   }
 }
 
 export async function leaveTrip(trip: Trip, uid: string) {
+  await deleteDoc(tripPayQrRef(trip.id, uid)).catch(() => {});
+  forgetPayQrSync(trip.id, uid);
   await logActivity(trip.id, uid, "member_left", "left the trip", "👋");
   await updateDoc(doc(db, "trips", trip.id), { memberIds: arrayRemove(uid), updatedAt: serverTimestamp() });
 }
@@ -400,6 +407,8 @@ export async function deleteTrip(tripId: string) {
   await deleteCollection(["trips", tripId, "activity"]);
   await deleteCollection(["trips", tripId, "expenses"]);
   await deleteCollection(["trips", tripId, "comments"]);
+  await deleteCollection(["trips", tripId, "payQrs"]);
+  await deleteCollection(["trips", tripId, "payments"]);
   await deleteDoc(doc(db, "trips", tripId));
 }
 
@@ -655,18 +664,32 @@ export function asExpense(d: QueryDocumentSnapshot<DocumentData>): Expense {
     amount: typeof x.amount === "number" ? x.amount : 0,
     label: x.label ?? "",
     placeId: x.placeId ?? "",
+    paidBy: x.paidBy ?? "", // "" on costs logged before splitting existed: ask, don't guess
+    splitWith: Array.isArray(x.splitWith) ? x.splitWith : [],
     createdBy: x.createdBy ?? "",
     createdAt: x.createdAt,
   };
 }
 
-export async function addExpense(tripId: string, uid: string, input: { amount: number; label: string; placeId: string }, placeName = "") {
+export interface SplitInput {
+  paidBy: string;
+  splitWith: string[]; // [] = the whole crew
+}
+
+export async function addExpense(
+  tripId: string,
+  uid: string,
+  input: { amount: number; label: string; placeId: string } & SplitInput,
+  placeName = "",
+) {
   const amount = Math.round(input.amount * 100) / 100;
   const label = input.label.trim().slice(0, 100);
   await addDoc(expensesRef(tripId), {
     amount,
     label,
     placeId: input.placeId,
+    paidBy: input.paidBy, // "" = not sure yet; left out of balances until someone sets it
+    splitWith: [...new Set(input.splitWith)].slice(0, 30),
     createdBy: uid,
     createdAt: serverTimestamp(),
   });
@@ -676,6 +699,82 @@ export async function addExpense(tripId: string, uid: string, input: { amount: n
 
 export async function deleteExpense(tripId: string, expenseId: string) {
   await deleteDoc(doc(db, "trips", tripId, "expenses", expenseId));
+}
+
+export async function updateExpenseSplit(tripId: string, expenseId: string, split: SplitInput) {
+  await updateDoc(doc(db, "trips", tripId, "expenses", expenseId), {
+    paidBy: split.paidBy,
+    splitWith: [...new Set(split.splitWith)].slice(0, 30),
+  });
+}
+
+/**
+ * Who splits a place's costs ([] = everyone): leave out who didn't go, or who
+ * the rest are treating. Every cost at the place moves to the new group in
+ * the same batch, so the place and its costs never disagree.
+ */
+export async function setPlaceGoers(tripId: string, place: Place, costs: Expense[], goers: string[]) {
+  const next = [...new Set(goers)].slice(0, 30);
+  const batch = writeBatch(db);
+  batch.update(doc(db, "trips", tripId, "places", place.id), { goers: next });
+  costs
+    .slice(0, 400)
+    .forEach((e) => batch.update(doc(db, "trips", tripId, "expenses", e.id), { splitWith: next }));
+  await batch.commit();
+}
+
+// ---------- payments (settling up) ----------
+export function paymentsRef(tripId: string) {
+  return collection(db, "trips", tripId, "payments");
+}
+
+export const qPayments = (tripId: string) => query(paymentsRef(tripId), orderBy("createdAt"));
+
+export function asPayment(d: QueryDocumentSnapshot<DocumentData>): Payment {
+  const x = d.data({ serverTimestamps: "estimate" });
+  return {
+    id: d.id,
+    from: x.from ?? "",
+    to: x.to ?? "",
+    amount: typeof x.amount === "number" ? x.amount : 0,
+    scope: x.scope ?? "",
+    createdBy: x.createdBy ?? "",
+    createdAt: x.createdAt,
+  };
+}
+
+/**
+ * Marks a transfer as paid. `id` comes from paymentId(), so a second person
+ * marking the same transfer is refused by the rules (no updates) and this
+ * throws "already_marked" instead of double counting.
+ */
+export async function addPayment(
+  tripId: string,
+  uid: string,
+  id: string,
+  p: { from: string; to: string; amount: number; scope: string },
+  toName = "",
+) {
+  const amount = Math.round(p.amount * 100) / 100;
+  const ref = doc(paymentsRef(tripId), id);
+  try {
+    await setDoc(ref, { ...p, amount, createdBy: uid, createdAt: serverTimestamp() });
+  } catch (e) {
+    const exists = await getDoc(ref).then((d) => d.exists()).catch(() => false);
+    throw exists ? new Error("already_marked") : e;
+  }
+  const text = p.from === uid ? `paid back ${formatBaht(amount)}${toName ? ` to ${toName}` : ""}` : `got ${formatBaht(amount)} back`;
+  logActivity(tripId, uid, "payment_added", text);
+}
+
+export async function deletePayment(tripId: string, paymentId: string) {
+  await deleteDoc(doc(db, "trips", tripId, "payments", paymentId));
+}
+
+/** A crewmate's PromptPay QR picture for this trip, or null if they haven't added one. */
+export async function fetchTripPayQr(tripId: string, uid: string): Promise<string | null> {
+  const s = await getDoc(doc(db, "trips", tripId, "payQrs", uid));
+  return s.exists() ? (s.data().image as string) : null;
 }
 
 export function formatBaht(n: number) {
@@ -695,4 +794,95 @@ export async function fetchOlderActivity(tripId: string, before: Timestamp): Pro
 
 export function asActivity(d: QueryDocumentSnapshot<DocumentData>): Activity {
   return { id: d.id, ...(d.data({ serverTimestamps: "estimate" }) as Omit<Activity, "id">) };
+}
+
+// ---------- PromptPay QR ----------
+// The picture carries a phone or ID number, so it never goes in users/{uid}.
+// payQrs/{uid} is the master copy (you and your friends can read it), and
+// trips/{id}/payQrs/{uid} holds a copy for each trip's crew, because rules can't
+// check "shares a trip with" without knowing which trip.
+
+export const payQrRef = (uid: string) => doc(db, "payQrs", uid);
+const tripPayQrRef = (tripId: string, uid: string) => doc(db, "trips", tripId, "payQrs", uid);
+const PAYQR_BATCH = 20; // up to ~380 KB each; a batch request caps at 10 MiB
+
+export async function savePayQr(uid: string, image: string, tripIds: string[]) {
+  const data = { image, rev: Date.now(), updatedAt: serverTimestamp() };
+  const refs = [payQrRef(uid), ...tripIds.map((t) => tripPayQrRef(t, uid))];
+  for (let i = 0; i < refs.length; i += PAYQR_BATCH) {
+    const batch = writeBatch(db);
+    refs.slice(i, i + PAYQR_BATCH).forEach((r) => batch.set(r, data));
+    await batch.commit();
+  }
+  rememberPayQr(uid, data.rev, tripIds);
+}
+
+export async function removePayQr(uid: string, tripIds: string[]) {
+  const refs = [payQrRef(uid), ...tripIds.map((t) => tripPayQrRef(t, uid))];
+  for (let i = 0; i < refs.length; i += 400) {
+    const batch = writeBatch(db);
+    refs.slice(i, i + 400).forEach((r) => batch.delete(r));
+    await batch.commit();
+  }
+  rememberPayQr(uid, 0, tripIds);
+}
+
+// What this device knows, so opening a trip normally costs no reads at all:
+// the master's rev, and which rev each trip's copy was last brought up to.
+// A synced mark is trusted for a week, which covers being removed and re-added.
+const PAYQR_TRUST_MS = 7 * 24 * 60 * 60 * 1000;
+const revKey = (uid: string) => `trawoo:payqr-rev:${uid}`;
+const syncedKey = (tripId: string, uid: string) => `trawoo:payqr-synced:${tripId}:${uid}`;
+function lsGet(k: string): string | null {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+}
+function lsSet(k: string, v: string | null) {
+  try {
+    if (v === null) localStorage.removeItem(k);
+    else localStorage.setItem(k, v);
+  } catch {
+    /* private mode: we just read more often */
+  }
+}
+function markSynced(tripId: string, uid: string, rev: number) {
+  lsSet(syncedKey(tripId, uid), `${rev}|${Date.now()}`);
+}
+function syncedRev(tripId: string, uid: string): string | null {
+  const [rev, at] = (lsGet(syncedKey(tripId, uid)) ?? "").split("|");
+  return rev && Date.now() - Number(at) < PAYQR_TRUST_MS ? rev : null;
+}
+function rememberPayQr(uid: string, rev: number, tripIds: string[]) {
+  lsSet(revKey(uid), String(rev));
+  tripIds.forEach((t) => markSynced(t, uid, rev));
+}
+export function forgetPayQrSync(tripId: string, uid: string) {
+  lsSet(syncedKey(tripId, uid), null);
+}
+
+const payQrSynced = new Set<string>();
+
+/**
+ * Brings your copy in a trip up to date (e.g. a trip you joined after uploading).
+ * Usually free: if this device already synced this trip to the rev it knows, nothing
+ * is read. Otherwise one read of your own QR, then one write (or delete) of the copy.
+ */
+export async function syncPayQrToTrip(tripId: string, uid: string) {
+  const key = `${tripId}/${uid}`;
+  if (payQrSynced.has(key)) return;
+  payQrSynced.add(key);
+  const known = lsGet(revKey(uid));
+  if (known !== null && syncedRev(tripId, uid) === known) return;
+
+  const mine = await getDoc(payQrRef(uid));
+  const rev = mine.exists() ? Number(mine.data().rev) : 0;
+  lsSet(revKey(uid), String(rev));
+  if (syncedRev(tripId, uid) === String(rev)) return;
+  const copyRef = tripPayQrRef(tripId, uid);
+  if (!mine.exists()) await deleteDoc(copyRef); // deleting a missing doc is fine, and needs no read
+  else await setDoc(copyRef, { image: mine.data().image, rev, updatedAt: serverTimestamp() });
+  markSynced(tripId, uid, rev);
 }

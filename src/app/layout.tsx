@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { DM_Sans, Fraunces } from "next/font/google";
+import { DM_Sans, Fraunces, Kanit } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 
@@ -9,6 +9,16 @@ const fraunces = Fraunces({
   axes: ["SOFT", "WONK", "opsz"],
   style: ["normal", "italic"],
   display: "swap",
+});
+
+// Thai glyphs only (DM Sans and Fraunces have none). Not preloaded: the browser
+// fetches it only when Thai text is on screen, so English pages don't pay for it.
+const kanit = Kanit({
+  subsets: ["thai"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-kanit",
+  display: "swap",
+  preload: false,
 });
 
 const dmSans = DM_Sans({
@@ -33,7 +43,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${fraunces.variable} ${dmSans.variable}`}>
+    <html lang="en" className={`${fraunces.variable} ${dmSans.variable} ${kanit.variable}`}>
       <body className="antialiased">
         <Providers>{children}</Providers>
       </body>

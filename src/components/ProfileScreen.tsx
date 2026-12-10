@@ -2,20 +2,26 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ChevronRight, LogOut, Pencil, Share2, UserRound, Users } from "lucide-react";
+import { ChevronRight, Languages, LogOut, Pencil, QrCode, Share2, UserRound, Users } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useSocial } from "@/lib/social";
 import { HANDLE_RE, updateProfile } from "@/lib/db";
 import type { UserProfile } from "@/lib/types";
-import { Avatar } from "./ui";
+import { Avatar, Segmented } from "./ui";
+import { LANGS, useT, type MsgKey } from "@/lib/i18n";
 import { ConfirmSheet, Sheet } from "./Sheet";
 import { useToast } from "./Toast";
+import { useMyPayQr } from "@/lib/hooks";
+import { PayQrSheet } from "./PayQrSheet";
 
 export function ProfileScreen() {
   const { user, profile, signOut } = useAuth();
-  const { friendIds, incoming } = useSocial();
+  const { friendIds, incoming, myTrips } = useSocial();
   const toast = useToast();
+  const payQr = useMyPayQr(user?.uid);
+  const { t, lang, setLang } = useT();
   const [editing, setEditing] = useState(false);
+  const [editingPayQr, setEditingPayQr] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
   if (!profile || !user) return null;
@@ -24,14 +30,14 @@ export function ProfileScreen() {
     const url = `${window.location.origin}/u/${user.uid}`;
     if (navigator.share) {
       try {
-        await navigator.share({ title: "Plan trips with me on trawoo!", url });
+        await navigator.share({ title: t("social.invite.shareTitle"), url });
         return;
       } catch {
         /* copy instead */
       }
     }
     await navigator.clipboard.writeText(url);
-    toast({ text: "Invite link copied" });
+    toast({ text: t("social.invite.copied") });
   };
 
   return (
@@ -50,40 +56,64 @@ export function ProfileScreen() {
       </button>
 
       <Group>
-        <Row Icon={Pencil} label="Edit profile" onClick={() => setEditing(true)} />
-        <Row Icon={UserRound} label="View your public page" href={`/u/${user.uid}`} />
+        <Row Icon={Pencil} label={t("social.profile.editProfile")} onClick={() => setEditing(true)} />
+        <Row Icon={UserRound} label={t("social.profile.viewPublic")} href={`/u/${user.uid}`} />
       </Group>
 
       <Group>
         <Row
           Icon={Users}
-          label="Friends"
+          label={t("social.nav.friends")}
           href="/friends"
           value={
             incoming.length > 0 ? (
-              <span className="tag bg-pink text-white">{incoming.length} new</span>
+              <span className="tag bg-pink text-white">{t("social.profile.newCount", { n: incoming.length })}</span>
             ) : (
               String(friendIds.length)
             )
           }
         />
-        <Row Icon={Share2} label="Share invite link" onClick={shareInvite} chevron={false} />
+        <Row Icon={Share2} label={t("social.profile.shareInvite")} onClick={shareInvite} chevron={false} />
+      </Group>
+
+      <Group>
+        <Row
+          Icon={QrCode}
+          label="PromptPay QR"
+          onClick={() => setEditingPayQr(true)}
+          value={payQr === undefined ? "" : payQr ? t("social.profile.added") : <span className="font-semibold text-pink">{t("common.add")}</span>}
+        />
+      </Group>
+
+      <Group>
+        <div className="flex min-h-12 items-center gap-3.5 px-4 py-2">
+          <Languages size={19} className="text-forest/70" />
+          <span className="flex-1 text-[15px] font-medium text-forest">{t("common.language")}</span>
+          <Segmented id="lang" className="w-40" value={lang} onChange={setLang} options={LANGS} />
+        </div>
       </Group>
 
       <Group>
         <div className="flex min-h-12 items-center justify-between gap-3 px-4 py-3">
-          <span className="text-[15px] text-forest">Signed in as</span>
+          <span className="text-[15px] text-forest">{t("social.profile.signedInAs")}</span>
           <span className="truncate text-[15px] text-muted">{user.email}</span>
         </div>
-        <Row Icon={LogOut} label="Sign out" onClick={() => setSigningOut(true)} danger chevron={false} />
+        <Row Icon={LogOut} label={t("social.profile.signOut")} onClick={() => setSigningOut(true)} danger chevron={false} />
       </Group>
 
+      <PayQrSheet
+        open={editingPayQr}
+        onClose={() => setEditingPayQr(false)}
+        uid={user.uid}
+        current={payQr ?? null}
+        tripIds={myTrips.map((t) => t.id)}
+      />
       <EditProfileSheet open={editing} onClose={() => setEditing(false)} uid={user.uid} profile={profile} />
       <ConfirmSheet
         open={signingOut}
         onClose={() => setSigningOut(false)}
-        title="Sign out?"
-        confirmLabel="Sign out"
+        title={t("social.profile.signOutTitle")}
+        confirmLabel={t("social.profile.signOut")}
         onConfirm={signOut}
       />
     </div>
@@ -131,6 +161,13 @@ function Row({
   );
 }
 
+/** Error codes thrown by updateProfile, shown in the user's language. */
+const PROFILE_ERRORS: Record<string, MsgKey> = {
+  name_empty: "social.profile.err.nameEmpty",
+  handle_invalid: "social.profile.err.handleInvalid",
+  handle_taken: "social.profile.err.handleTaken",
+};
+
 function EditProfileSheet({
   open,
   onClose,
@@ -143,6 +180,7 @@ function EditProfileSheet({
   profile: UserProfile;
 }) {
   const toast = useToast();
+  const { t } = useT();
   const [name, setName] = useState("");
   const [handle, setHandle] = useState("");
   const [busy, setBusy] = useState(false);
@@ -163,10 +201,11 @@ function EditProfileSheet({
     setError("");
     try {
       await updateProfile(uid, profile, { displayName: name, handle });
-      toast({ text: "Profile saved" });
+      toast({ text: t("social.profile.saved") });
       onClose();
     } catch (e) {
-      setError((e as Error).message || "Couldn't save");
+      const key = PROFILE_ERRORS[(e as Error).message];
+      setError(t(key ?? "social.profile.couldntSave"));
     } finally {
       setBusy(false);
     }
@@ -176,23 +215,23 @@ function EditProfileSheet({
     <Sheet
       open={open}
       onClose={onClose}
-      title="Edit profile"
+      title={t("social.profile.editProfile")}
       footer={
         <button className="btn btn-pink w-full" disabled={!dirty || !handleOk || busy || !name.trim()} onClick={save}>
-          {busy ? "Saving…" : "Save"}
+          {busy ? t("common.saving") : t("common.save")}
         </button>
       }
     >
       <div className="flex flex-col gap-5 pt-2">
         <div>
           <label className="label" htmlFor="name">
-            Name
+            {t("social.profile.name")}
           </label>
           <input id="name" className="field" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
         </div>
         <div>
           <label className="label" htmlFor="handle">
-            Username
+            {t("social.profile.username")}
           </label>
           <div className="relative">
             <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 font-semibold text-muted">@</span>
@@ -207,7 +246,7 @@ function EditProfileSheet({
             />
           </div>
           <p className={`mt-1.5 text-xs ${handleOk && !error ? "text-muted" : "font-semibold text-pink-deep"}`}>
-            {error || (handleOk ? "Friends can find you with this." : "3–20 letters, numbers or underscores.")}
+            {error || (handleOk ? t("social.profile.handleOk") : t("social.profile.handleRule"))}
           </p>
         </div>
       </div>

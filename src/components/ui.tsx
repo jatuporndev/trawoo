@@ -1,8 +1,10 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Lock, Users, UserCheck } from "lucide-react";
+import { motion } from "motion/react";
+import { Check, Lock, MapPin, Receipt, Users, UserCheck } from "lucide-react";
 import type { UserProfile, Visibility } from "@/lib/types";
+import { useT, type MsgKey } from "@/lib/i18n";
 
 export function Wordmark({ className = "", size = "text-2xl" }: { className?: string; size?: string }) {
   return (
@@ -89,11 +91,64 @@ export function AvatarStack({
   );
 }
 
+/** Forest pill that slides between options. `id` must be unique on the page. */
+export function Segmented<T extends string>({
+  id,
+  options,
+  value,
+  onChange,
+  className = "",
+}: {
+  id: string;
+  options: readonly (readonly [T, string])[];
+  value: T;
+  onChange: (v: T) => void;
+  className?: string;
+}) {
+  return (
+    <div className={`grid rounded-xl bg-cream p-1 ${className}`} style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+      {options.map(([v, label]) => (
+        <button
+          key={v}
+          onClick={() => onChange(v)}
+          aria-pressed={value === v}
+          className={`relative h-9 rounded-lg text-sm font-semibold transition-colors ${value === v ? "text-cream" : "text-forest"}`}
+        >
+          {value === v && (
+            <motion.span layoutId={id} className="absolute inset-0 rounded-lg bg-forest" transition={{ type: "spring", stiffness: 500, damping: 38 }} />
+          )}
+          <span className="relative">{label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A place's own emoji, or the itinerary's forest marker: a pin, or a receipt for "other costs". */
+export function PlaceMark({ emoji, other = false }: { emoji: string; other?: boolean }) {
+  if (emoji) return <span className="emoji grid h-7 w-7 shrink-0 place-items-center text-[1.3rem]">{emoji}</span>;
+  return (
+    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-forest text-cream">
+      {other ? <Receipt size={14} /> : <MapPin size={14} />}
+    </span>
+  );
+}
+
+/** The `.tick` checkbox square. */
+export function Tick({ on }: { on: boolean }) {
+  return (
+    <span className="tick" data-on={on}>
+      {on && <Check size={15} strokeWidth={3} />}
+    </span>
+  );
+}
+
 export function Spinner({ className = "" }: { className?: string }) {
+  const { t } = useT();
   return (
     <span
       className={`inline-block h-5 w-5 animate-spin rounded-full border-[2.5px] border-current border-r-transparent ${className}`}
-      aria-label="Loading"
+      aria-label={t("trip.loadingAria")}
     />
   );
 }
@@ -124,15 +179,17 @@ export function EmptyState({
   );
 }
 
-export const VISIBILITY_META: Record<Visibility, { label: string; short: string; Icon: typeof Lock }> = {
-  private: { label: "Only me", short: "Private", Icon: Lock },
-  friends: { label: "All friends", short: "Friends", Icon: Users },
-  selected: { label: "Pick friends", short: "Selected", Icon: UserCheck },
+/** label / short are message keys: pass them through t() when rendering. */
+export const VISIBILITY_META: Record<Visibility, { label: MsgKey; short: MsgKey; Icon: typeof Lock }> = {
+  private: { label: "trip.vis.private.label", short: "trip.vis.private.short", Icon: Lock },
+  friends: { label: "trip.vis.friends.label", short: "trip.vis.friends.short", Icon: Users },
+  selected: { label: "trip.vis.selected.label", short: "trip.vis.selected.short", Icon: UserCheck },
 };
 
 export function VisibilityTag({ v, members = 1 }: { v: Visibility; members?: number }) {
+  const { t } = useT();
   const m = VISIBILITY_META[v];
-  const label = v === "private" && members > 1 ? "Crew only" : m.short;
+  const label = t(v === "private" && members > 1 ? "trip.vis.crewOnly" : m.short);
   return (
     <span className="tag bg-moss text-forest">
       <m.Icon size={12} strokeWidth={2.5} />

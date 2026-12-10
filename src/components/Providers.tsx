@@ -5,6 +5,7 @@ import { MotionConfig } from "motion/react";
 import { AuthProvider } from "@/lib/auth";
 import { SocialProvider } from "@/lib/social";
 import { ToastProvider } from "./Toast";
+import { LanguageProvider } from "@/lib/i18n";
 
 /**
  * A tab left open across a deploy still runs the old build. When it asks for a
@@ -41,7 +42,9 @@ export function Providers({ children }: { children: ReactNode }) {
     <MotionConfig reducedMotion="user">
       <AuthProvider>
         <SocialProvider>
-          <ToastProvider>{children}</ToastProvider>
+          <ToastProvider>
+            <LanguageProvider>{children}</LanguageProvider>
+          </ToastProvider>
         </SocialProvider>
       </AuthProvider>
     </MotionConfig>

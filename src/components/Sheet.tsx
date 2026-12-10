@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useDragControls } from "motion/react";
 import { X } from "lucide-react";
 import { useMediaQuery } from "@/lib/hooks";
+import { useT } from "@/lib/i18n";
 
 /**
  * Bottom sheet on phones, centered dialog on desktop.
@@ -17,6 +18,7 @@ export function Sheet({
   children,
   footer,
   wide = false,
+  tall = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -24,9 +26,11 @@ export function Sheet({
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  tall?: boolean; // keep a steady height, e.g. so switching tabs doesn't make it jump
 }) {
   const desktop = useMediaQuery("(min-width: 768px)");
   const drag = useDragControls();
+  const { t } = useT();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
@@ -58,7 +62,7 @@ export function Sheet({
           <motion.div
             className={`relative flex max-h-[92dvh] w-full flex-col overflow-hidden bg-paper shadow-lift md:max-h-[86dvh] md:rounded-2xl ${
               wide ? "md:max-w-2xl" : "md:max-w-lg"
-            } rounded-t-2xl`}
+            } ${tall ? "min-h-[75dvh] md:min-h-[min(36rem,86dvh)]" : ""} rounded-t-2xl`}
             initial={desktop ? { opacity: 0, scale: 0.94, y: 12 } : { y: "100%" }}
             animate={desktop ? { opacity: 1, scale: 1, y: 0 } : { y: 0 }}
             exit={desktop ? { opacity: 0, scale: 0.96, y: 8 } : { y: "100%" }}
@@ -84,7 +88,7 @@ export function Sheet({
                 onPointerDown={(e) => !desktop && drag.start(e)}
               >
                 <h2 className="font-display text-2xl font-semibold leading-tight text-forest">{title}</h2>
-                <button className="icon-btn -mr-2 shrink-0" onClick={onClose} aria-label="Close">
+                <button className="icon-btn -mr-2 shrink-0" onClick={onClose} aria-label={t("common.close")}>
                   <X size={20} />
                 </button>
               </div>
@@ -120,12 +124,13 @@ export function ConfirmSheet({
   onConfirm: () => Promise<void> | void;
 }) {
   const [busy, setBusy] = useState(false);
+  const { t } = useT();
   return (
     <Sheet open={open} onClose={onClose} title={title}>
       {body && <p className="text-[15px] text-muted">{body}</p>}
       <div className="mt-6 flex gap-3">
         <button className="btn btn-outline flex-1" onClick={onClose}>
-          Cancel
+          {t("common.cancel")}
         </button>
         <button
           className={`btn flex-1 ${danger ? "btn-pink" : "btn-forest"}`}

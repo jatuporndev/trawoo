@@ -36,9 +36,12 @@ Deploy to Vercel or any Node host (`npm run build && npm start`). The app needs 
 | `friendRequests/{from_to}` | pending request | sender / recipient |
 | `friendships/{a_b}` | `users: [a, b]` (sorted) | created only by the request's recipient |
 | `trips/{id}` | name, emoji, dates, `visibility`, `memberIds`, `viewerIds`, `placeCount` | see below |
-| `trips/{id}/places/{id}` | name, url, address, lat/lng, note, date, time, emoji, `order`, `likes` | members edit · viewers can only ❤️ |
+| `trips/{id}/places/{id}` | name, url, address, lat/lng, note, date, time, emoji, `order`, `likes`, `goers` (who splits its costs, `[]` = whole crew) | members edit · viewers can only ❤️ |
 | `trips/{id}/activity/{id}` | append-only timeline | members create |
-| `trips/{id}/expenses/{id}` | amount (baht), label, `placeId` (`""` = not tied to a place), createdBy | anyone who can view reads · members add/delete |
+| `trips/{id}/expenses/{id}` | amount (baht), label, `placeId` (`""` = not tied to a place), `paidBy`, `splitWith` (`[]` = whole crew), createdBy | anyone who can view reads · members add/edit/delete |
+| `trips/{id}/payments/{id}` | paybacks `from` → `to`, amount (baht), `scope` (`""` = whole trip; older ones may carry picked places). Doc id comes from the transfer and the payments seen, so marking the same transfer twice is refused | members read · payer or payee marks · creator undoes |
+| `payQrs/{uid}` | PromptPay QR picture as a small JPEG data URL, `rev` | read: self + friends · write: self |
+| `trips/{id}/payQrs/{uid}` | copy of a member's PromptPay QR, kept in sync by `rev` | read: members · write: self · delete: self or owner |
 
 **Trip access**
 - **Members** (the owner plus invited friends) can read and edit the plan. Only the owner can change sharing, manage the crew or delete the trip. Members can leave.

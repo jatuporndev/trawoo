@@ -7,16 +7,19 @@ import {
   ACTIVITY_PAGE,
   asActivity,
   asExpense,
+  asPayment,
   asPlace,
   asTrip,
   cachedProfile,
   fetchOlderActivity,
   fetchProfiles,
+  payQrRef,
   qActivity,
   qExpenses,
+  qPayments,
   qPlaces,
 } from "./db";
-import type { Activity, Expense, Place, Trip, UserProfile } from "./types";
+import type { Activity, Expense, Payment, Place, Trip, UserProfile } from "./types";
 
 export function useProfiles(ids: string[]): Map<string, UserProfile> {
   const key = [...new Set(ids)].filter(Boolean).sort().join(",");
@@ -106,6 +109,23 @@ export function useExpenses(tripId: string, enabled: boolean) {
   return items;
 }
 
+/** Paybacks between the crew. Members only (rules), so pass `enabled` = isMember. */
+export function usePayments(tripId: string, enabled: boolean) {
+  const [items, setItems] = useState<Payment[]>([]);
+  useEffect(() => {
+    if (!enabled) {
+      setItems([]);
+      return;
+    }
+    return onSnapshot(
+      qPayments(tripId),
+      (s) => setItems(s.docs.map(asPayment)),
+      () => {},
+    );
+  }, [tripId, enabled]);
+  return items;
+}
+
 /**
  * The newest activity, live, plus older pages loaded on demand (one-time reads).
  * Everything seen is kept in one map keyed by id, so nothing shows twice and
@@ -174,4 +194,18 @@ export function useMediaQuery(q: string) {
     return () => m.removeEventListener("change", on);
   }, [q]);
   return match;
+}
+
+/** Your own PromptPay QR picture (a data URL), live. undefined while loading, null when none. */
+export function useMyPayQr(uid: string | undefined): string | null | undefined {
+  const [image, setImage] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!uid) return;
+    return onSnapshot(
+      payQrRef(uid),
+      (s) => setImage(s.exists() ? (s.data().image as string) : null),
+      () => setImage(null),
+    );
+  }, [uid]);
+  return image;
 }

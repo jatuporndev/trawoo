@@ -11,6 +11,7 @@ import type { Trip } from "@/lib/types";
 import { TripCard, TripCardSkeleton } from "./TripCard";
 import { EmptyState } from "./ui";
 import { useCreateTrip } from "./AppShell";
+import { useT, type MsgKey } from "@/lib/i18n";
 
 type Filter = "all" | "upcoming" | "past" | "undated";
 
@@ -31,6 +32,7 @@ export function HomeScreen() {
   const { user } = useAuth();
   const { myTrips, friendIds, ready } = useSocial();
   const createTrip = useCreateTrip();
+  const { t } = useT();
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
   const [friendTrips, setFriendTrips] = useState<Trip[] | null>(() =>
@@ -94,7 +96,7 @@ export function HomeScreen() {
       {/* Tabs + search */}
       <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="relative self-start pb-1.5 font-display text-2xl font-semibold text-forest">
-          My trips
+          {t("trip.home.title")}
           <span className="absolute left-0 -bottom-0.5 h-[3px] w-full rounded-full bg-pink" />
         </h1>
         {(source.length > 4 || q) && (
@@ -102,12 +104,12 @@ export function HomeScreen() {
           <Search size={17} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted" />
           <input
             className="field !py-2.5 !pl-11 !pr-10"
-            placeholder="Search trips or friends"
+            placeholder={t("trip.home.search")}
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
           {q && (
-            <button className="absolute right-1 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center text-muted" onClick={() => setQ("")} aria-label="Clear">
+            <button className="absolute right-1 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center text-muted" onClick={() => setQ("")} aria-label={t("trip.clear")}>
               <X size={17} />
             </button>
           )}
@@ -118,14 +120,14 @@ export function HomeScreen() {
       <div className="scrollbar-none -mx-5 mb-4 flex gap-2 overflow-x-auto px-5 md:mx-0 md:px-0">
         {(
           [
-            ["all", "All"],
-            ["upcoming", "Upcoming"],
-            ["undated", "Someday"],
-            ["past", "Past"],
-          ] as [Filter, string][]
+            ["all", "trip.home.all"],
+            ["upcoming", "trip.home.upcoming"],
+            ["undated", "trip.home.someday"],
+            ["past", "trip.home.past"],
+          ] as [Filter, MsgKey][]
         ).map(([f, label]) => (
           <button key={f} className="chip" data-active={filter === f} onClick={() => setFilter(f)}>
-            {label}
+            {t(label)}
             <span className={filter === f ? "text-cream/60" : "text-muted"}>{counts[f]}</span>
           </button>
         ))}
@@ -145,13 +147,13 @@ export function HomeScreen() {
           ))}
         </div>
       ) : q || filter !== "all" ? (
-        <EmptyState title="No matching trips" body="Try another search or filter." />
+        <EmptyState title={t("trip.home.noMatch")} body={t("trip.home.noMatchBody")} />
       ) : (
         <EmptyState
-          title="No trips yet"
+          title={t("trip.home.empty")}
           action={
             <button className="btn btn-pink" onClick={createTrip}>
-              Plan a trip
+              {t("trip.home.plan")}
             </button>
           }
         />

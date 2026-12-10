@@ -14,6 +14,7 @@ import { EmojiField, EmojiPanel } from "./EmojiPicker";
 import { FriendPicker } from "./FriendPicker";
 import { VISIBILITY_META } from "./ui";
 import { useToast } from "./Toast";
+import { useT } from "@/lib/i18n";
 
 const empty = (): TripInput => ({
   name: "",
@@ -31,6 +32,7 @@ export function TripEditor({ open, onClose, trip }: { open: boolean; onClose: ()
   const { friendIds } = useSocial();
   const router = useRouter();
   const toast = useToast();
+  const { t } = useT();
   const [form, setForm] = useState<TripInput>(empty);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [emojiTouched, setEmojiTouched] = useState(false);
@@ -86,17 +88,17 @@ export function TripEditor({ open, onClose, trip }: { open: boolean; onClose: ()
       const input = { ...form, emoji: form.emoji || "✈️" };
       if (trip) {
         await updateTrip(trip, user.uid, input);
-        toast({ text: "Saved" });
+        toast({ text: t("trip.saved") });
         onClose();
       } else {
         const id = await createTrip(user.uid, input);
-        toast({ text: "Trip created" });
+        toast({ text: t("trip.editor.created") });
         onClose();
         router.push(`/trips/${id}`);
       }
     } catch (e) {
       console.error(e);
-      toast({ text: "Couldn't save. Try again?" });
+      toast({ text: t("trip.couldntSave") });
       setBusy(false);
     }
   };
@@ -108,10 +110,10 @@ export function TripEditor({ open, onClose, trip }: { open: boolean; onClose: ()
     <Sheet
       open={open}
       onClose={onClose}
-      title={trip ? "Edit trip" : "New trip"}
+      title={trip ? t("trip.editTrip") : t("trip.newTrip")}
       footer={
         <button className="btn btn-pink w-full" onClick={save} disabled={busy || !form.name.trim()}>
-          {busy ? "Saving…" : trip ? "Save changes" : "Create trip"}
+          {busy ? t("common.saving") : trip ? t("trip.editor.saveChanges") : t("trip.editor.create")}
         </button>
       }
     >
@@ -129,7 +131,7 @@ export function TripEditor({ open, onClose, trip }: { open: boolean; onClose: ()
             <input
               ref={nameRef}
               className="field !py-3 font-display !text-xl font-semibold"
-              placeholder="Tokyo with the gang"
+              placeholder={t("trip.editor.namePlaceholder")}
               value={form.name}
               maxLength={80}
               onChange={(e) => onName(e.target.value)}
@@ -166,10 +168,10 @@ export function TripEditor({ open, onClose, trip }: { open: boolean; onClose: ()
         {/* Dates */}
         <div>
           <div className="flex items-baseline justify-between">
-            <span className="label">When</span>
+            <span className="label">{t("trip.editor.when")}</span>
             {days > 0 && (
               <span className="text-xs font-semibold text-muted">
-                {days} day{days > 1 ? "s" : ""}
+                {t(days > 1 ? "trip.days_other" : "trip.days_one", { n: days })}
               </span>
             )}
           </div>
@@ -177,7 +179,7 @@ export function TripEditor({ open, onClose, trip }: { open: boolean; onClose: ()
             <input
               type="date"
               className="field"
-              aria-label="Start date"
+              aria-label={t("trip.editor.startDate")}
               value={form.startDate}
               onChange={(e) => {
                 const s = e.target.value;
@@ -191,23 +193,23 @@ export function TripEditor({ open, onClose, trip }: { open: boolean; onClose: ()
             <input
               type="date"
               className="field"
-              aria-label="End date"
+              aria-label={t("trip.editor.endDate")}
               value={form.endDate}
               min={form.startDate || undefined}
               onChange={(e) => set("endDate", e.target.value)}
             />
           </div>
-          {!form.startDate && <p className="mt-1.5 text-xs text-muted">Leave empty if you don’t have dates yet.</p>}
+          {!form.startDate && <p className="mt-1.5 text-xs text-muted">{t("trip.editor.noDates")}</p>}
         </div>
 
         {/* Description */}
         <div>
-          <span className="label">About</span>
+          <span className="label">{t("trip.editor.about")}</span>
           <textarea
             className="field"
             rows={2}
             maxLength={2000}
-            placeholder="Ramen crawl, onsen day, zero alarms."
+            placeholder={t("trip.editor.aboutPlaceholder")}
             value={form.description}
             onChange={(e) => set("description", e.target.value)}
           />
@@ -218,16 +220,16 @@ export function TripEditor({ open, onClose, trip }: { open: boolean; onClose: ()
             {/* Crew */}
             <div>
               <div className="flex items-baseline justify-between">
-                <span className="label">Plan together</span>
-                {crew.length > 0 && <span className="text-xs font-semibold text-muted">{crew.length} invited</span>}
+                <span className="label">{t("trip.planTogether")}</span>
+                {crew.length > 0 && <span className="text-xs font-semibold text-muted">{t("trip.editor.invited", { n: crew.length })}</span>}
               </div>
-              <p className="-mt-0.5 mb-2.5 text-[13px] text-muted">Friends you add can edit the itinerary.</p>
+              <p className="-mt-0.5 mb-2.5 text-[13px] text-muted">{t("trip.editor.crewHint")}</p>
               <FriendPicker friendIds={friendIds} selected={form.memberIds} onToggle={(id) => toggle("memberIds", id)} />
             </div>
 
             {/* Visibility */}
             <div>
-              <span className="label">Who can see it</span>
+              <span className="label">{t("trip.editor.whoCanSee")}</span>
               <div className="grid grid-cols-3 gap-1 rounded-xl bg-cream p-1">
                 {(Object.keys(VISIBILITY_META) as Visibility[]).map((v) => {
                   const m = VISIBILITY_META[v];
@@ -249,7 +251,7 @@ export function TripEditor({ open, onClose, trip }: { open: boolean; onClose: ()
                         />
                       )}
                       <m.Icon size={18} className="relative" />
-                      <span className="relative">{m.label}</span>
+                      <span className="relative">{t(m.label)}</span>
                     </button>
                   );
                 })}
@@ -268,16 +270,16 @@ export function TripEditor({ open, onClose, trip }: { open: boolean; onClose: ()
                         selected={form.viewerIds}
                         onToggle={(id) => toggle("viewerIds", id)}
                         disabledIds={form.memberIds}
-                        disabledNote="Already in the crew"
+                        disabledNote={t("trip.editor.inCrew")}
                       />
                     </div>
                   </motion.div>
                 )}
               </AnimatePresence>
               <p className="mt-2 text-[13px] text-muted">
-                {form.visibility === "private" && "Only you and your crew."}
-                {form.visibility === "friends" && "All your friends can view it and save a copy."}
-                {form.visibility === "selected" && `${form.viewerIds.length} friend${form.viewerIds.length === 1 ? "" : "s"} can view.`}
+                {form.visibility === "private" && t("trip.editor.visPrivate")}
+                {form.visibility === "friends" && t("trip.editor.visFriends")}
+                {form.visibility === "selected" && t(form.viewerIds.length === 1 ? "trip.editor.visSelected_one" : "trip.editor.visSelected_other", { n: form.viewerIds.length })}
               </p>
             </div>
           </>

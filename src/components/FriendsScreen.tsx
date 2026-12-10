@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Copy, Search, Share2, X } from "lucide-react";
+import { Check, Copy, QrCode, ScanLine, Search, Share2, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useSocial } from "@/lib/social";
 import { useProfiles } from "@/lib/hooks";
@@ -13,15 +13,24 @@ import { Avatar, EmptyState, Spinner } from "./ui";
 import { FriendButton } from "./FriendButton";
 import { ConfirmSheet } from "./Sheet";
 import { useToast } from "./Toast";
+import { QrSheet, type QrTab } from "./QrSheet";
+import { useT } from "@/lib/i18n";
 
 export function FriendsScreen() {
   const { user, profile } = useAuth();
   const { friendIds, incoming, outgoing, ready } = useSocial();
   const toast = useToast();
+  const { t } = useT();
   const [q, setQ] = useState("");
   const [results, setResults] = useState<UserProfile[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [removing, setRemoving] = useState<UserProfile | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [qrTab, setQrTab] = useState<QrTab>("code");
+  const openQr = (tab: QrTab) => {
+    setQrTab(tab);
+    setQrOpen(true);
+  };
 
   const ids = useMemo(
     () => [...friendIds, ...incoming.map((r) => r.from), ...outgoing.map((r) => r.to)],
@@ -36,14 +45,14 @@ export function FriendsScreen() {
       return;
     }
     setSearching(true);
-    const t = setTimeout(async () => {
+    const timer = setTimeout(async () => {
       try {
         setResults(await searchUsers(term, user.uid));
       } finally {
         setSearching(false);
       }
     }, 300);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [q, user]);
 
   const inviteUrl = typeof window !== "undefined" && user ? `${window.location.origin}/u/${user.uid}` : "";
@@ -51,14 +60,14 @@ export function FriendsScreen() {
   const shareInvite = async () => {
     if (navigator.share) {
       try {
-        await navigator.share({ title: "Plan trips with me on trawoo!", url: inviteUrl });
+        await navigator.share({ title: t("social.invite.shareTitle"), url: inviteUrl });
         return;
       } catch {
         /* copy instead */
       }
     }
     await navigator.clipboard.writeText(inviteUrl);
-    toast({ text: "Invite link copied" });
+    toast({ text: t("social.invite.copied") });
   };
 
   const sortedFriends = [...friendIds].sort((a, b) =>
@@ -67,14 +76,19 @@ export function FriendsScreen() {
 
   return (
     <div className="mx-auto max-w-3xl px-5 pt-4 md:px-10 md:pt-10">
-      <h1 className="mb-4 font-display text-3xl font-semibold leading-none text-forest md:mb-6 md:text-5xl">Friends</h1>
+      <div className="mb-4 flex items-center justify-between gap-3 md:mb-6">
+        <h1 className="font-display text-3xl font-semibold leading-none text-forest md:text-5xl">{t("social.friends.title")}</h1>
+        <button className="btn btn-outline btn-sm shrink-0" onClick={() => openQr("scan")}>
+          <ScanLine size={16} /> {t("social.friends.scan")}
+        </button>
+      </div>
 
       {/* Search */}
       <div className="relative mb-3">
         <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted" />
         <input
           className="field !py-3 !pl-12 !pr-11"
-          placeholder="Name, @username or email"
+          placeholder={t("social.friends.searchPlaceholder")}
           value={q}
           onChange={(e) => setQ(e.target.value)}
           autoCapitalize="off"
@@ -84,7 +98,7 @@ export function FriendsScreen() {
           {searching ? (
             <Spinner className="h-4 w-4" />
           ) : q ? (
-            <button onClick={() => setQ("")} aria-label="Clear">
+            <button onClick={() => setQ("")} aria-label={t("social.friends.clear")}>
               <X size={18} />
             </button>
           ) : null}
@@ -101,7 +115,7 @@ export function FriendsScreen() {
           >
             {results.length === 0 && !searching ? (
               <p className="px-3 py-5 text-center text-sm text-muted">
-                No one found. Try their exact email, or send your invite link.
+                {t("social.friends.noResults")}
               </p>
             ) : (
               results.map((p) => <PersonRow key={p.uid} p={p} action={<FriendButton uid={p.uid} name={p.displayName} />} />)
@@ -114,11 +128,14 @@ export function FriendsScreen() {
       {!results && (
         <div className="mb-8 flex items-center gap-3 rounded-2xl bg-sand/60 px-4 py-3">
           <div className="min-w-0 flex-1">
-            <p className="text-[15px] font-semibold text-forest">Share your invite link</p>
-            <p className="truncate text-[13px] text-muted">Anyone with the link can add you. You’re @{profile?.handle}.</p>
+            <p className="text-[15px] font-semibold text-forest">{t("social.friends.shareInvite")}</p>
+            <p className="truncate text-[13px] text-muted">{t("social.friends.inviteHint", { handle: profile?.handle ?? "" })}</p>
           </div>
+          <button className="btn btn-outline btn-sm shrink-0 !px-2.5" onClick={() => openQr("code")} aria-label={t("social.friends.showMyQr")}>
+            <QrCode size={17} />
+          </button>
           <button className="btn btn-forest btn-sm shrink-0" onClick={shareInvite}>
-            {typeof navigator !== "undefined" && "share" in navigator ? <Share2 size={15} /> : <Copy size={15} />} Share
+            {typeof navigator !== "undefined" && "share" in navigator ? <Share2 size={15} /> : <Copy size={15} />} {t("social.friends.share")}
           </button>
         </div>
       )}
@@ -128,7 +145,7 @@ export function FriendsScreen() {
         {incoming.length > 0 && (
           <motion.section initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="mb-8 overflow-hidden">
             <h2 className="mb-2.5 flex items-center gap-2 font-display text-xl font-semibold text-forest">
-              Requests <span className="tag bg-pink text-white">{incoming.length}</span>
+              {t("social.friends.requests")} <span className="tag bg-pink text-white">{incoming.length}</span>
             </h2>
             <div className="card p-1.5">
               {incoming.map((r) => {
@@ -141,7 +158,7 @@ export function FriendsScreen() {
                       <div className="flex gap-1.5">
                         <button
                           className="icon-btn bg-sand/60"
-                          aria-label="Decline"
+                          aria-label={t("social.friends.decline")}
                           onClick={() => removeFriendRequest(r.from, r.to)}
                         >
                           <X size={17} />
@@ -150,10 +167,10 @@ export function FriendsScreen() {
                           className="btn btn-pink btn-sm"
                           onClick={async () => {
                             await acceptFriendRequest(user!.uid, r.from);
-                            toast({ text: `You and ${p?.displayName.split(" ")[0] ?? "them"} are friends` });
+                            toast({ text: t("social.friends.nowFriends", { name: p?.displayName.split(" ")[0] ?? t("social.friends.them") }) });
                           }}
                         >
-                          <Check size={16} /> Accept
+                          <Check size={16} /> {t("social.friends.accept")}
                         </button>
                       </div>
                     }
@@ -168,7 +185,7 @@ export function FriendsScreen() {
       {/* Friends */}
       <section className="mb-9">
         <h2 className="mb-2.5 font-display text-xl font-semibold text-forest">
-          Your friends <span className="text-forest/35">{friendIds.length || ""}</span>
+          {t("social.friends.yourFriends")} <span className="text-forest/35">{friendIds.length || ""}</span>
         </h2>
         {!ready.friends ? (
           <div className="flex flex-col gap-2">
@@ -177,7 +194,7 @@ export function FriendsScreen() {
             ))}
           </div>
         ) : friendIds.length === 0 ? (
-          <EmptyState title="No friends yet" body="Search above or share your invite link." />
+          <EmptyState title={t("social.friends.emptyTitle")} body={t("social.friends.emptyBody")} />
         ) : (
           <div className="card p-1.5">
             {sortedFriends.map((id) => {
@@ -190,7 +207,7 @@ export function FriendsScreen() {
                   href={`/u/${id}`}
                   action={
                     <button className="btn btn-ghost btn-sm !text-muted" onClick={() => setRemoving(p)}>
-                      Remove
+                      {t("social.friends.remove")}
                     </button>
                   }
                 />
@@ -202,7 +219,7 @@ export function FriendsScreen() {
 
       {outgoing.length > 0 && (
         <section className="mb-9">
-          <h2 className="mb-2.5 font-display text-xl font-semibold text-forest">Sent requests</h2>
+          <h2 className="mb-2.5 font-display text-xl font-semibold text-forest">{t("social.friends.sentRequests")}</h2>
           <div className="card p-1.5">
             {outgoing.map((r) => {
               const p = profiles.get(r.to);
@@ -212,7 +229,7 @@ export function FriendsScreen() {
                   p={p ?? { uid: r.to, displayName: "…", handle: "", photoURL: "", nameLower: "" }}
                   action={
                     <button className="btn btn-outline btn-sm" onClick={() => removeFriendRequest(r.from, r.to)}>
-                      Cancel
+                      {t("common.cancel")}
                     </button>
                   }
                 />
@@ -222,12 +239,21 @@ export function FriendsScreen() {
         </section>
       )}
 
+      <QrSheet
+        open={qrOpen}
+        onClose={() => setQrOpen(false)}
+        tab={qrTab}
+        onTab={setQrTab}
+        inviteUrl={inviteUrl}
+        onShare={shareInvite}
+      />
+
       <ConfirmSheet
         open={!!removing}
         onClose={() => setRemoving(null)}
-        title={`Remove ${removing?.displayName.split(" ")[0] ?? ""}?`}
-        body="You'll stop seeing each other's friends-only trips."
-        confirmLabel="Remove"
+        title={t("social.friends.removeTitle", { name: removing?.displayName.split(" ")[0] ?? "" })}
+        body={t("social.friends.removeBody")}
+        confirmLabel={t("social.friends.remove")}
         onConfirm={async () => {
           if (removing && user) await unfriend(user.uid, removing.uid);
         }}

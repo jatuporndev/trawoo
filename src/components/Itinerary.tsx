@@ -25,6 +25,7 @@ import type { Place, UserProfile } from "@/lib/types";
 import { GoogleMapsIcon } from "./ui";
 import { useToast } from "./Toast";
 import { Sheet } from "./Sheet";
+import { useT } from "@/lib/i18n";
 
 export interface DayGroup {
   id: string; // date string or "none"
@@ -70,6 +71,7 @@ export function Itinerary({
   onCosts: (p: Place) => void;
 }) {
   const toast = useToast();
+  const { t } = useT();
   const [optimistic, setOptimistic] = useState<Map<string, { order: number; date: string }>>(new Map());
   const [dragItems, setDragItems] = useState<Record<string, string[]> | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -170,7 +172,7 @@ export function Itinerary({
     setOptimistic(new Map(changes.map((c) => [c.id, { order: c.order, date: c.date }])));
     savePlaceOrder(tripId, changes).catch(() => {
       setOptimistic(new Map());
-      toast({ text: "Couldn't move that. Try again?" });
+      toast({ text: t("trip.moveFailed") });
     });
   };
 
@@ -253,6 +255,7 @@ function DayColumn({
   costs: Map<string, number>;
   onCosts: (p: Place) => void;
 }) {
+  const { t } = useT();
   const { setNodeRef, isOver } = useDroppable({ id: group.id, disabled: !canEdit });
   const [routing, setRouting] = useState(false);
 
@@ -271,13 +274,13 @@ function DayColumn({
               <button
                 onClick={() => setRouting(true)}
                 className="btn btn-ghost btn-sm !px-2.5 text-[13px]"
-                title="Route this day in Google Maps"
+                title={t("trip.route.dayTitle")}
               >
-                <Navigation size={14} /> Route
+                <Navigation size={14} /> {t("trip.route.button")}
               </button>
             )}
             {canEdit && (
-              <button className="icon-btn !h-9 !w-9" onClick={onAdd} aria-label={`Add to ${group.title}`}>
+              <button className="icon-btn !h-9 !w-9" onClick={onAdd} aria-label={t("trip.addTo", { day: group.title })}>
                 <Plus size={18} />
               </button>
             )}
@@ -312,7 +315,7 @@ function DayColumn({
               onClick={onAdd}
               className="flex h-14 items-center justify-center gap-2 rounded-2xl border-[1.5px] border-dashed border-sand-deep text-sm font-semibold text-forest/50 transition hover:border-forest/40 hover:text-forest"
             >
-              <Plus size={16} /> Add a place
+              <Plus size={16} /> {t("trip.addPlace")}
             </button>
           )}
         </div>
@@ -403,6 +406,7 @@ function PlaceCardView({
   canSpend?: boolean;
   onCosts?: () => void;
 }) {
+  const { t } = useT();
   const comments = Math.max(0, place.commentCount ?? 0);
   return (
     <div
@@ -436,12 +440,12 @@ function PlaceCardView({
         <p className="mt-1 flex items-center gap-2.5 text-[12px] tabular-nums">
           <span className={cost > 0 ? "font-semibold text-forest" : "font-medium text-muted"}>{formatBaht(cost)}</span>
           {place.likes.length > 0 && (
-            <span className="inline-flex items-center gap-1 font-medium text-muted" aria-label={`${place.likes.length} likes`}>
+            <span className="inline-flex items-center gap-1 font-medium text-muted" aria-label={t("trip.card.likes", { n: place.likes.length })}>
               <Heart size={12} strokeWidth={2.25} /> {place.likes.length}
             </span>
           )}
           {comments > 0 && (
-            <span className="inline-flex items-center gap-1 font-medium text-muted" aria-label={`${comments} comments`}>
+            <span className="inline-flex items-center gap-1 font-medium text-muted" aria-label={t("trip.card.comments", { n: comments })}>
               <MessageCircle size={12} strokeWidth={2.25} /> {comments}
             </span>
           )}
@@ -453,8 +457,8 @@ function PlaceCardView({
             type="button"
             onClick={onCosts}
             className="grid h-10 w-10 place-items-center rounded-full text-forest/40 transition-colors hover:text-forest"
-            aria-label={cost > 0 ? `Costs: ${formatBaht(cost)}` : "Add a cost"}
-            title={cost > 0 ? "Costs" : "Add a cost"}
+            aria-label={cost > 0 ? t("trip.card.costs", { amount: formatBaht(cost) }) : t("trip.card.addCost")}
+            title={cost > 0 ? t("trip.costs") : t("trip.card.addCost")}
           >
             <Wallet size={17} strokeWidth={2.25} />
           </button>
@@ -464,8 +468,8 @@ function PlaceCardView({
           target="_blank"
           rel="noopener noreferrer"
           className="icon-btn"
-          aria-label="Open in Google Maps"
-          title="Open in Google Maps"
+          aria-label={t("trip.openInMaps")}
+          title={t("trip.openInMaps")}
         >
           <GoogleMapsIcon size={19} />
         </a>
@@ -475,6 +479,7 @@ function PlaceCardView({
 }
 
 function RouteSheet({ open, onClose, places, title }: { open: boolean; onClose: () => void; places: Place[]; title: string }) {
+  const { t } = useT();
   const fromHere = routeLink(places, "here");
   const fromFirst = routeLink(places, "first");
   const first = places[0];
@@ -494,19 +499,19 @@ function RouteSheet({ open, onClose, places, title }: { open: boolean; onClose: 
       <ChevronRight size={18} className="shrink-0 text-forest/30" />
     </a>
   );
-  const stops = `${places.length} ${places.length === 1 ? "stop" : "stops"}`;
+  const stops = t(places.length === 1 ? "trip.route.stops_one" : "trip.route.stops_other", { n: places.length });
 
   return (
-    <Sheet open={open} onClose={onClose} title={`Route ${title}`}>
+    <Sheet open={open} onClose={onClose} title={t("trip.route.title", { day: title })}>
       <div className="pt-1">
         <div className="card divide-y divide-sand overflow-hidden">
-          {fromHere && option(fromHere, <LocateFixed size={19} />, "Start from my location", `Navigate now · ${stops}`)}
+          {fromHere && option(fromHere, <LocateFixed size={19} />, t("trip.route.fromHere"), t("trip.route.navigateNow", { stops }))}
           {fromFirst &&
             first &&
-            option(fromFirst, <span className="text-[13px] font-bold">1</span>, `Start from ${first.name}`, "See the whole day's route")}
+            option(fromFirst, <span className="text-[13px] font-bold">1</span>, t("trip.route.fromFirst", { name: first.name }), t("trip.route.wholeDay"))}
         </div>
         <p className="mt-3 flex items-center gap-1.5 text-xs text-muted">
-          <GoogleMapsIcon size={13} /> Opens in Google Maps{places.length > 10 ? " · first 10 stops" : ""}
+          <GoogleMapsIcon size={13} /> {t("trip.route.opens")}{places.length > 10 ? t("trip.route.first10") : ""}
         </p>
       </div>
     </Sheet>

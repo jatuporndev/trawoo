@@ -10,6 +10,7 @@ import type { Trip, UserProfile } from "@/lib/types";
 import { Avatar, EmptyState } from "./ui";
 import { FriendButton, useFriendStatus } from "./FriendButton";
 import { TripCard, TripCardSkeleton } from "./TripCard";
+import { useT } from "@/lib/i18n";
 
 export function UserScreen({ uid }: { uid: string }) {
   const { user } = useAuth();
@@ -17,6 +18,7 @@ export function UserScreen({ uid }: { uid: string }) {
   const [profile, setProfile] = useState<UserProfile | null | undefined>(undefined);
   const [trips, setTrips] = useState<Trip[] | null>(null);
   const status = useFriendStatus(uid);
+  const { t } = useT();
 
   useEffect(() => {
     getProfile(uid).then(setProfile).catch(() => setProfile(null));
@@ -25,19 +27,19 @@ export function UserScreen({ uid }: { uid: string }) {
   useEffect(() => {
     if (!user) return;
     if (uid === user.uid) {
-      setTrips(myTrips.filter((t) => t.ownerId === uid));
+      setTrips(myTrips.filter((x) => x.ownerId === uid));
       return;
     }
     setTrips(null);
     fetchUserTrips(uid, user.uid).then((shared) => {
       // plus trips you plan together
-      const together = myTrips.filter((t) => t.memberIds.includes(uid));
-      const map = new Map([...shared, ...together].map((t) => [t.id, t]));
+      const together = myTrips.filter((x) => x.memberIds.includes(uid));
+      const map = new Map([...shared, ...together].map((x) => [x.id, x]));
       setTrips([...map.values()].sort((a, b) => (b.startDate || "0").localeCompare(a.startDate || "0")));
     });
   }, [uid, user, status, myTrips]);
 
-  const profiles = useProfiles((trips ?? []).flatMap((t) => t.memberIds));
+  const profiles = useProfiles((trips ?? []).flatMap((x) => x.memberIds));
 
   if (profile === undefined)
     return (
@@ -50,7 +52,7 @@ export function UserScreen({ uid }: { uid: string }) {
   if (profile === null)
     return (
       <div className="mx-auto max-w-lg px-5 pt-16">
-        <EmptyState title="No one here" body="This profile doesn't exist." action={<Link href="/friends" className="btn btn-forest">Find friends</Link>} />
+        <EmptyState title={t("social.user.noOne")} body={t("social.user.notExist")} action={<Link href="/friends" className="btn btn-forest">{t("social.user.findFriends")}</Link>} />
       </div>
     );
 
@@ -69,12 +71,12 @@ export function UserScreen({ uid }: { uid: string }) {
 
       {status === "incoming" && (
         <div className="mb-8 rounded-2xl bg-pink-soft px-4 py-3 text-sm font-semibold text-pink-deep">
-          {first} sent you a friend request.
+          {t("social.user.sentYouRequest", { name: first })}
         </div>
       )}
 
       <h2 className="mb-3 font-display text-xl font-semibold text-forest">
-        {status === "me" ? "Your trips" : `${first}’s trips`}
+        {status === "me" ? t("social.user.yourTrips") : t("social.user.theirTrips", { name: first })}
       </h2>
       {trips === null ? (
         <div className="grid gap-2.5 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
@@ -83,14 +85,14 @@ export function UserScreen({ uid }: { uid: string }) {
         </div>
       ) : trips.length ? (
         <div className="grid gap-2.5 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
-          {trips.map((t) => (
-            <TripCard key={t.id} trip={t} profiles={profiles} />
+          {trips.map((trip) => (
+            <TripCard key={trip.id} trip={trip} profiles={profiles} />
           ))}
         </div>
       ) : (
         <EmptyState
-          title={status === "friend" || status === "me" ? "No shared trips yet" : "Trips are for friends"}
-          body={status === "friend" || status === "me" ? undefined : `Become friends to see what ${first} is planning.`}
+          title={status === "friend" || status === "me" ? t("social.user.noShared") : t("social.user.friendsOnly")}
+          body={status === "friend" || status === "me" ? undefined : t("social.user.becomeFriends", { name: first })}
         />
       )}
     </div>

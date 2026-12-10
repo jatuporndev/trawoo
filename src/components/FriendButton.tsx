@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { useSocial } from "@/lib/social";
 import { acceptFriendRequest, removeFriendRequest, sendFriendRequest } from "@/lib/db";
 import { useToast } from "./Toast";
+import { useT } from "@/lib/i18n";
 
 export type FriendStatus = "me" | "friend" | "outgoing" | "incoming" | "none";
 
@@ -23,6 +24,7 @@ export function FriendButton({ uid, name, size = "sm" }: { uid: string; name: st
   const { user } = useAuth();
   const status = useFriendStatus(uid);
   const toast = useToast();
+  const { t } = useT();
   const [busy, setBusy] = useState(false);
   const sz = size === "sm" ? "btn-sm" : "";
 
@@ -35,7 +37,7 @@ export function FriendButton({ uid, name, size = "sm" }: { uid: string; name: st
       toast({ text: ok });
     } catch (e) {
       console.error(e);
-      toast({ text: "Something went wrong" });
+      toast({ text: t("common.somethingWrong") });
     } finally {
       setBusy(false);
     }
@@ -44,7 +46,7 @@ export function FriendButton({ uid, name, size = "sm" }: { uid: string; name: st
   if (status === "friend")
     return (
       <span className={`btn ${sz} btn-ghost pointer-events-none !text-forest-3`}>
-        <Check size={16} /> Friends
+        <Check size={16} /> {t("social.friendBtn.friends")}
       </span>
     );
 
@@ -53,9 +55,9 @@ export function FriendButton({ uid, name, size = "sm" }: { uid: string; name: st
       <button
         className={`btn ${sz} btn-outline`}
         disabled={busy}
-        onClick={() => run(() => removeFriendRequest(user.uid, uid), "Request canceled")}
+        onClick={() => run(() => removeFriendRequest(user.uid, uid), t("social.friendBtn.canceled"))}
       >
-        <Clock size={15} /> Requested
+        <Clock size={15} /> {t("social.friendBtn.requested")}
       </button>
     );
 
@@ -64,9 +66,9 @@ export function FriendButton({ uid, name, size = "sm" }: { uid: string; name: st
       <button
         className={`btn ${sz} btn-pink`}
         disabled={busy}
-        onClick={() => run(() => acceptFriendRequest(user.uid, uid), `You and ${name.split(" ")[0]} are friends`)}
+        onClick={() => run(() => acceptFriendRequest(user.uid, uid), t("social.friends.nowFriends", { name: name.split(" ")[0] }))}
       >
-        <Check size={16} /> Accept
+        <Check size={16} /> {t("social.friends.accept")}
       </button>
     );
 
@@ -78,13 +80,13 @@ export function FriendButton({ uid, name, size = "sm" }: { uid: string; name: st
         run(
           async () => {
             const r = await sendFriendRequest(user.uid, uid);
-            if (r === "accepted") toast({ text: "They’d already sent you a request, so you’re now friends" });
+            if (r === "accepted") toast({ text: t("social.friendBtn.autoAccepted") });
           },
-          "Request sent",
+          t("social.friendBtn.sent"),
         )
       }
     >
-      <UserPlus size={15} /> Add
+      <UserPlus size={15} /> {t("common.add")}
     </button>
   );
 }

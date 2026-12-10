@@ -4,16 +4,20 @@ import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, Heart, Link2, Pencil, SendHorizontal, Trash2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { addComment, addPlace, deleteComment, deletePlace, toggleLike, updatePlace, type PlaceInput } from "@/lib/db";
+import { addComment, addPlace, deleteComment, deletePlace, formatBaht, toggleLike, updatePlace, type PlaceInput } from "@/lib/db";
 import { useProfiles } from "@/lib/hooks";
 import { isMapsUrl, placeMapsLink, resolvePlaceInput } from "@/lib/maps";
 import { suggestEmoji } from "@/lib/emoji-data";
 import { formatDay, formatTime, timeAgo } from "@/lib/dates";
-import type { Comment, Place } from "@/lib/types";
+import type { Comment, Expense, Place, UserProfile } from "@/lib/types";
 import { Sheet } from "./Sheet";
 import { EmojiField, EmojiPanel } from "./EmojiPicker";
-import { Avatar, GoogleMapsIcon, Spinner } from "./ui";
+import { Avatar, GoogleMapsIcon, Segmented, Spinner } from "./ui";
+import { ExpenseComposer, ExpenseLedger } from "./ExpenseSheet";
 import { useToast } from "./Toast";
+import { useT } from "@/lib/i18n";
+
+export type PlaceTab = "details" | "costs";
 
 export interface DayOption {
   value: string; // "" = anytime
@@ -46,6 +50,11 @@ export function PlaceEditor({
   comments,
   onCommentPosted,
   onCommentDeleted,
+  tab,
+  onTab,
+  costs,
+  crew,
+  profiles,
 }: {
   open: boolean;
   onClose: () => void;
@@ -59,9 +68,15 @@ export function PlaceEditor({
   comments: Comment[] | null; // this place's comments, oldest first; null while loading
   onCommentPosted: (c: Comment) => void;
   onCommentDeleted: (placeId: string, id: string) => void;
+  tab: PlaceTab; // which tab the detail view shows (the wallet icon opens "costs")
+  onTab: (t: PlaceTab) => void;
+  costs: Expense[]; // this place's costs
+  crew: string[];
+  profiles: Map<string, UserProfile>;
 }) {
   const { user } = useAuth();
   const toast = useToast();
+  const { t } = useT();
   const [form, setForm] = useState<PlaceInput>(blank);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [emojiTouched, setEmojiTouched] = useState(false);
@@ -155,17 +170,17 @@ export function PlaceEditor({
     try {
       if (place) {
         await updatePlace(tripId, place.id, user.uid, form);
-        toast({ text: "Updated" });
+        toast({ text: t("trip.place.updated") });
         setBusy(false);
         setMode("view");
         return;
       }
       await addPlace(tripId, user.uid, form, nextOrder(form.date));
-      toast({ text: `Added ${form.name}` });
+      toast({ text: t("trip.place.added", { name: form.name }) });
       onClose();
     } catch (e) {
       console.error(e);
-      toast({ text: "Couldn't save. Try again?" });
+      toast({ text: t("trip.couldntSave") });
       setBusy(false);
     }
   };
@@ -175,10 +190,10 @@ export function PlaceEditor({
     setBusy(true);
     try {
       await deletePlace(tripId, place, user.uid);
-      toast({ text: `Removed ${place.name}` });
+      toast({ text: t("trip.place.removed", { name: place.name }) });
       onClose();
     } catch {
-      toast({ text: "Couldn't remove it" });
+      toast({ text: t("trip.place.removeFailed") });
       setBusy(false);
     }
   };
@@ -186,6 +201,8 @@ export function PlaceEditor({
   // ---------- detail view ----------
   if (place && mode === "view") {
     const liked = !!user && place.likes.includes(user.uid);
+    const commentCount = comments?.length ?? place.commentCount ?? 0;
+    const costTotal = costs.reduce((s, e) => s + e.amount, 0);
     const when = [place.date && formatDay(place.date, { weekday: true }), place.time && formatTime(place.time)]
       .filter(Boolean)
       .join(" · ");
@@ -199,24 +216,47 @@ export function PlaceEditor({
             <span className="line-clamp-2">{place.name}</span>
           </span>
         }
+        tall
         footer={
-          user && (
+          !user ? undefined : tab === "details" ? (
             <CommentComposer
               onSend={async (text) => {
                 const c = await addComment(tripId, user.uid, place, text, canEdit);
                 if (c) onCommentPosted(c);
               }}
             />
-          )
+          ) : canEdit ? (
+            <ExpenseComposer
+              key={`${place.id}:${place.goers.join(",")}`}
+              tripId={tripId}
+              uid={user.uid}
+              placeId={place.id}
+              placeName={place.name}
+              crew={crew}
+              profiles={profiles}
+              goers={place.goers}
+            />
+          ) : undefined
         }
       >
         <div className="flex flex-col gap-4 pt-1">
-          {(when || place.address) && (
+          {when && <p className="-mt-1 text-sm font-semibold text-forest">{when}</p>}
+          <Segmented
+            id="place-tab"
+            value={tab}
+            onChange={onTab}
+            options={[
+              ["details", commentCount ? t("trip.place.detailsN", { n: commentCount }) : t("trip.place.details")],
+              ["costs", costTotal ? t("trip.place.costsN", { amount: formatBaht(costTotal) }) : t("trip.costs")],
+            ]}
+          />
+          {tab === "costs" ? (
             <div>
-              {when && <p className="text-sm font-semibold text-forest">{when}</p>}
-              {place.address && <p className="mt-0.5 text-[15px] text-muted">{place.address}</p>}
+              <ExpenseLedger tripId={tripId} uid={user?.uid ?? ""} expenses={costs} profiles={profiles} crew={crew} canEdit={canEdit} />
             </div>
-          )}
+          ) : (
+          <>
+          {place.address && <p className="-mt-1 text-[15px] text-muted">{place.address}</p>}
           {place.note && (
             <p className="whitespace-pre-wrap rounded-xl bg-cream p-3.5 text-[15px] leading-relaxed text-forest">{place.note}</p>
           )}
@@ -228,26 +268,26 @@ export function PlaceEditor({
               type="button"
               onClick={() => user && toggleLike(tripId, place, user.uid).catch(() => {})}
               className={`btn btn-outline shrink-0 !px-3.5 ${liked ? "!text-pink" : ""}`}
-              aria-label={liked ? "Unlike" : "Like"}
+              aria-label={liked ? t("trip.place.unlike") : t("trip.place.like")}
             >
               <Heart size={17} fill={liked ? "currentColor" : "none"} strokeWidth={2.25} />
               {place.likes.length > 0 && place.likes.length}
             </button>
             {canEdit && (
               <button type="button" onClick={startEdit} className="btn btn-outline shrink-0 !px-3.5">
-                <Pencil size={16} /> Edit
+                <Pencil size={16} /> {t("common.edit")}
               </button>
             )}
           </div>
 
           <section className="border-t border-sand pt-4">
-            <h3 className="label">Comments{!!comments?.length && ` · ${comments.length}`}</h3>
+            <h3 className="label">{t("trip.place.comments")}{!!comments?.length && ` · ${comments.length}`}</h3>
             {comments === null ? (
               <p className="flex items-center gap-2 text-sm text-muted">
-                <Spinner className="h-4 w-4" /> Loading…
+                <Spinner className="h-4 w-4" /> {t("common.loading")}
               </p>
             ) : comments.length === 0 ? (
-              <p className="text-sm text-muted">No comments yet. Ask a question or leave a tip.</p>
+              <p className="text-sm text-muted">{t("trip.place.noComments")}</p>
             ) : (
               <ul className="flex flex-col gap-3.5">
                 {comments.map((c) => {
@@ -257,30 +297,30 @@ export function PlaceEditor({
                       <Avatar profile={author} size={30} className="shrink-0" />
                       <div className="min-w-0 flex-1">
                         <p className="text-[13px] leading-tight">
-                          <span className="font-semibold text-forest">{author?.displayName.split(" ")[0] ?? "Someone"}</span>
+                          <span className="font-semibold text-forest">{author?.displayName.split(" ")[0] ?? t("common.someone")}</span>
                           <span className="ml-1.5 text-muted">{timeAgo(c.createdAt?.toDate())}</span>
                           {c.authorId === user?.uid &&
                             (confirmingComment === c.id ? (
                               <span className="ml-2">
-                                <span className="text-forest">Delete?</span>
+                                <span className="text-forest">{t("trip.place.deleteQ")}</span>
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setConfirmingComment(null);
                                     deleteComment(tripId, place.id, c.id)
                                       .then(() => onCommentDeleted(place.id, c.id))
-                                      .catch(() => toast({ text: "Couldn't delete it" }));
+                                      .catch(() => toast({ text: t("trip.place.deleteFailed") }));
                                   }}
                                   className="ml-2 font-semibold text-pink-deep"
                                 >
-                                  Yes
+                                  {t("trip.yes")}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmingComment(null)}
                                   className="ml-2 font-semibold text-muted"
                                 >
-                                  No
+                                  {t("trip.no")}
                                 </button>
                               </span>
                             ) : (
@@ -289,7 +329,7 @@ export function PlaceEditor({
                                 onClick={() => setConfirmingComment(c.id)}
                                 className="ml-2 text-muted hover:text-pink-deep"
                               >
-                                Delete
+                                {t("common.delete")}
                               </button>
                             ))}
                         </p>
@@ -301,6 +341,8 @@ export function PlaceEditor({
               </ul>
             )}
           </section>
+          </>
+          )}
         </div>
       </Sheet>
     );
@@ -310,7 +352,7 @@ export function PlaceEditor({
     <Sheet
       open={open}
       onClose={onClose}
-      title={place ? "Edit place" : "Add a place"}
+      title={place ? t("trip.place.edit") : t("trip.addPlace")}
       footer={
         <div className="flex gap-2.5">
           {place && (
@@ -318,14 +360,14 @@ export function PlaceEditor({
               className={`btn ${confirmDelete ? "btn-pink" : "btn-outline"} shrink-0`}
               onClick={() => (confirmDelete ? remove() : setConfirmDelete(true))}
               disabled={busy}
-              aria-label="Remove place"
+              aria-label={t("trip.place.removePlace")}
             >
               <Trash2 size={17} />
-              {confirmDelete && "Remove?"}
+              {confirmDelete && t("trip.place.removeQ")}
             </button>
           )}
           <button className="btn btn-pink flex-1" onClick={save} disabled={busy || !form.name.trim()}>
-            {busy ? "Saving…" : place ? "Save" : "Add to trip"}
+            {busy ? t("common.saving") : place ? t("common.save") : t("trip.place.addToTrip")}
           </button>
         </div>
       }
@@ -343,14 +385,14 @@ export function PlaceEditor({
             rel="noopener noreferrer"
             className="btn btn-outline mb-4 w-full"
           >
-            <GoogleMapsIcon size={20} /> Open Google Maps
+            <GoogleMapsIcon size={20} /> {t("trip.place.openMaps")}
           </a>
-          <span className="label">Google Maps link</span>
+          <span className="label">{t("trip.place.mapsLink")}</span>
           <div className="relative">
             <Link2 size={17} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted" />
             <input
               className="field !pl-11 !pr-11"
-              placeholder="Paste a link to auto-fill"
+              placeholder={t("trip.place.linkPlaceholder")}
               inputMode="url"
               value={form.url}
               onChange={(e) => onLink(e.target.value)}
@@ -376,20 +418,20 @@ export function PlaceEditor({
               </AnimatePresence>
             </span>
           </div>
-          {linkState === "bad" && <p className="mt-1.5 text-xs font-semibold text-pink-deep">That doesn’t look like a Google Maps link.</p>}
+          {linkState === "bad" && <p className="mt-1.5 text-xs font-semibold text-pink-deep">{t("trip.place.badLink")}</p>}
           {linkState === "idle" && !form.url && (
-            <p className="mt-1.5 text-xs text-muted">In Google Maps: Share → Copy link.</p>
+            <p className="mt-1.5 text-xs text-muted">{t("trip.place.linkHint")}</p>
           )}
         </div>
 
         {/* Emoji + name */}
         <div>
-          <span className="label">Place</span>
+          <span className="label">{t("trip.place.place")}</span>
           <div className="flex items-center gap-3">
             <EmojiField value={form.emoji} onChange={(e) => set("emoji", e)} open={emojiOpen} setOpen={setEmojiOpen} size="md" allowClear />
             <input
               className="field font-semibold"
-              placeholder="Name"
+              placeholder={t("trip.place.name")}
               value={form.name}
               maxLength={200}
               onChange={(e) => {
@@ -413,13 +455,13 @@ export function PlaceEditor({
 
         {/* Day */}
         <div>
-          <span className="label">Day</span>
+          <span className="label">{t("trip.place.day")}</span>
           {freeDates ? (
             <div className="flex gap-2">
               <input type="date" className="field" value={form.date} onChange={(e) => set("date", e.target.value)} />
               {form.date && (
                 <button type="button" className="btn btn-outline shrink-0" onClick={() => set("date", "")}>
-                  Anytime
+                  {t("trip.anytime")}
                 </button>
               )}
             </div>
@@ -447,12 +489,12 @@ export function PlaceEditor({
 
         {/* Time */}
         <div>
-          <span className="label">Time</span>
+          <span className="label">{t("trip.place.time")}</span>
           <div className="flex gap-2">
             <input type="time" className="field" value={form.time} onChange={(e) => set("time", e.target.value)} />
             {form.time && (
               <button type="button" className="btn btn-outline shrink-0" onClick={() => set("time", "")}>
-                Clear
+                {t("trip.clear")}
               </button>
             )}
           </div>
@@ -460,12 +502,12 @@ export function PlaceEditor({
 
         {/* Note */}
         <div>
-          <span className="label">Notes</span>
+          <span className="label">{t("trip.place.notes")}</span>
           <textarea
             className="field"
             rows={3}
             maxLength={2000}
-            placeholder="Book ahead, order the tonkotsu…"
+            placeholder={t("trip.place.notesPlaceholder")}
             value={form.note}
             onChange={(e) => set("note", e.target.value)}
           />
@@ -477,18 +519,19 @@ export function PlaceEditor({
 
 function CommentComposer({ onSend }: { onSend: (text: string) => Promise<void> }) {
   const toast = useToast();
+  const { t } = useT();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
 
   const send = async () => {
-    const t = text.trim();
-    if (!t || busy) return;
+    const body = text.trim();
+    if (!body || busy) return;
     setBusy(true);
     try {
-      await onSend(t);
+      await onSend(body);
       setText("");
     } catch {
-      toast({ text: "Couldn't post. Try again?" });
+      toast({ text: t("trip.place.postFailed") });
     } finally {
       setBusy(false);
     }
@@ -504,13 +547,13 @@ function CommentComposer({ onSend }: { onSend: (text: string) => Promise<void> }
     >
       <input
         className="field"
-        placeholder="Add a comment"
+        placeholder={t("trip.place.addComment")}
         value={text}
         maxLength={1000}
         enterKeyHint="send"
         onChange={(e) => setText(e.target.value)}
       />
-      <button type="submit" className="btn btn-pink shrink-0 !px-3.5" disabled={!text.trim() || busy} aria-label="Post comment">
+      <button type="submit" className="btn btn-pink shrink-0 !px-3.5" disabled={!text.trim() || busy} aria-label={t("trip.place.postComment")}>
         <SendHorizontal size={18} />
       </button>
     </form>

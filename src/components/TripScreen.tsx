@@ -7,7 +7,9 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeft,
   Copy,
+  ChevronRight,
   DoorOpen,
+  HandCoins,
   Link2,
   MapPin,
   MoreHorizontal,
@@ -18,8 +20,8 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useSocial } from "@/lib/social";
-import { useActivity, useExpenses, usePlaces, useProfiles, useTrip } from "@/lib/hooks";
-import { deleteTrip, duplicateTrip, formatBaht, leaveTrip, updateTrip, type PlaceInput, fetchComments, syncCommentCount } from "@/lib/db";
+import { useActivity, useExpenses, usePayments, usePlaces, useProfiles, useTrip } from "@/lib/hooks";
+import { deleteTrip, duplicateTrip, formatBaht, leaveTrip, updateTrip, type PlaceInput, fetchComments, syncCommentCount, syncPayQrToTrip } from "@/lib/db";
 import {
   countdownLabel,
   dayRange,
@@ -31,20 +33,24 @@ import {
   tripPhase,
 } from "@/lib/dates";
 import { extractUrl, isMapsUrl, resolvePlaceInput } from "@/lib/maps";
-import type { Activity, Expense, Place, Trip, UserProfile, Comment } from "@/lib/types";
+import type { Activity, Expense, Payment, Place, Trip, UserProfile, Comment } from "@/lib/types";
 import { Itinerary, type DayGroup } from "./Itinerary";
-import { PlaceEditor, type DayOption } from "./PlaceEditor";
+import { PlaceEditor, type DayOption, type PlaceTab } from "./PlaceEditor";
 import { TripEditor } from "./TripEditor";
 import { ExpenseSheet } from "./ExpenseSheet";
+import { SettleSheet } from "./SettleSheet";
+import { computeBalances, settleUp, toBaht } from "@/lib/split";
 import { ConfirmSheet, Sheet } from "./Sheet";
 import { FriendPicker } from "./FriendPicker";
-import { Avatar, AvatarStack, EmptyState, Spinner, VISIBILITY_META } from "./ui";
+import { Avatar, AvatarStack, EmptyState, Segmented, Spinner, VISIBILITY_META } from "./ui";
 import { useToast } from "./Toast";
+import { useT } from "@/lib/i18n";
 
 type MobileTab = "plan" | "overview" | "activity";
 
 export function TripScreen({ id }: { id: string }) {
   const { user } = useAuth();
+  const { t } = useT();
   // Trips from the Home list are already in memory: show them at once, then go live.
   const { myTrips } = useSocial();
   const { trip, state } = useTrip(id, myTrips.find((t) => t.id === id));
@@ -52,23 +58,31 @@ export function TripScreen({ id }: { id: string }) {
   const activity = useActivity(id, state === "ready");
   const expenses = useExpenses(id, state === "ready");
 
+  // Share your PromptPay QR with this crew (covers trips you joined after uploading it).
+  const myUid = user?.uid;
+  const isMember = !!(myUid && trip?.memberIds.includes(myUid));
+  useEffect(() => {
+    if (isMember && myUid) syncPayQrToTrip(id, myUid).catch(() => {});
+  }, [id, isMember, myUid]);
+  const payments = usePayments(id, state === "ready" && isMember);
+
   if (state === "loading") return <TripSkeleton />;
   if (!trip || !user)
     return (
       <div className="mx-auto max-w-lg px-5 pt-16">
         <EmptyState
-          title="Trip not found"
-          body="It may have been deleted, or it isn't shared with you."
+          title={t("trip.notFound.title")}
+          body={t("trip.notFound.body")}
           action={
             <Link href="/" className="btn btn-forest">
-              Back to trips
+              {t("trip.backToTrips")}
             </Link>
           }
         />
       </div>
     );
 
-  return <TripView trip={trip} places={places} placesLoaded={loaded} activity={activity.items} moreActivity={activity.hasMore ? activity.loadMore : undefined} loadingActivity={activity.loadingMore} expenses={expenses} uid={user.uid} />;
+  return <TripView trip={trip} places={places} placesLoaded={loaded} activity={activity.items} moreActivity={activity.hasMore ? activity.loadMore : undefined} loadingActivity={activity.loadingMore} expenses={expenses} payments={payments} uid={user.uid} />;
 }
 
 function TripView({
@@ -79,6 +93,7 @@ function TripView({
   moreActivity,
   loadingActivity,
   expenses,
+  payments,
   uid,
 }: {
   trip: Trip;
@@ -88,16 +103,18 @@ function TripView({
   moreActivity?: () => void;
   loadingActivity: boolean;
   expenses: Expense[];
+  payments: Payment[];
   uid: string;
 }) {
   const router = useRouter();
   const toast = useToast();
+  const { t } = useT();
   const isOwner = trip.ownerId === uid;
   const isMember = trip.memberIds.includes(uid);
 
   const people = useMemo(
-    () => [...new Set([trip.ownerId, ...trip.memberIds, ...places.map((p) => p.createdBy), ...activity.map((a) => a.actorId), ...expenses.map((e) => e.createdBy)])],
-    [trip, places, activity, expenses],
+    () => [...new Set([trip.ownerId, ...trip.memberIds, ...places.map((p) => p.createdBy), ...activity.map((a) => a.actorId), ...expenses.flatMap((e) => [e.createdBy, e.paidBy, ...e.splitWith]), ...payments.flatMap((p) => [p.from, p.to])])].filter(Boolean),
+    [trip, places, activity, expenses, payments],
   );
   const profiles = useProfiles(people);
   const owner = profiles.get(trip.ownerId);
@@ -106,8 +123,14 @@ function TripView({
   const [editingTrip, setEditingTrip] = useState(false);
   const [inviting, setInviting] = useState(false);
   const [confirm, setConfirm] = useState<"delete" | "leave" | null>(null);
+  const [settling, setSettling] = useState(false);
   const [costSheet, setCostSheet] = useState<{ placeId: string; title: string } | null>(null);
   const [placeSheet, setPlaceSheet] = useState<{ place: Place | null; prefill: Partial<PlaceInput> | null } | null>(null);
+  const [placeTab, setPlaceTab] = useState<PlaceTab>("details");
+  const openPlace = (p: Place, tab: PlaceTab) => {
+    setPlaceTab(tab);
+    setPlaceSheet({ place: p, prefill: null });
+  };
 
   // ---------- costs ----------
   const costs = useMemo(() => {
@@ -127,7 +150,7 @@ function TripView({
   const sheetPlaceId = sheetPlace?.id;
   const sheetCommentCount = sheetPlace?.commentCount;
   useEffect(() => {
-    if (!sheetPlaceId || commentCache.has(sheetPlaceId)) return;
+    if (!sheetPlaceId || placeTab !== "details" || commentCache.has(sheetPlaceId)) return; // Costs tab: no read yet
     if (sheetCommentCount === 0) {
       setPlaceComments(sheetPlaceId, () => []); // known empty: skip the read
       return;
@@ -140,7 +163,7 @@ function TripView({
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sheetPlaceId]);
+  }, [sheetPlaceId, placeTab]);
   const sheetComments = sheetPlaceId ? (commentCache.get(sheetPlaceId) ?? null) : null;
 
   const sheetCosts = useMemo(() => {
@@ -153,18 +176,18 @@ function TripView({
   // ---------- day groups ----------
   const days = dayRange(trip.startDate, trip.endDate);
   const groups: DayGroup[] = useMemo(() => {
-    const g: DayGroup[] = days.map((d, i) => ({ id: d, title: `Day ${i + 1}`, sub: formatDay(d, { weekday: true }) }));
+    const g: DayGroup[] = days.map((d, i) => ({ id: d, title: t("trip.day", { n: i + 1 }), sub: formatDay(d, { weekday: true }) }));
     const outside = [...new Set(places.map((p) => p.date).filter((d) => d && !days.includes(d)))].sort();
-    outside.forEach((d) => g.push({ id: d, title: formatDay(d), sub: d < (days[0] ?? "") ? "before trip" : "" }));
-    if (!g.length) return [{ id: "none", title: "Places", sub: "" }];
-    g.push({ id: "none", title: "Anytime", sub: "no day set" });
+    outside.forEach((d) => g.push({ id: d, title: formatDay(d), sub: d < (days[0] ?? "") ? t("trip.beforeTrip") : "" }));
+    if (!g.length) return [{ id: "none", title: t("trip.places"), sub: "" }];
+    g.push({ id: "none", title: t("trip.anytime"), sub: t("trip.noDaySet") });
     return g;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trip.startDate, trip.endDate, places]);
 
   const dayOptions: DayOption[] = [
-    { value: "", label: "Anytime" },
-    ...days.map((d, i) => ({ value: d, label: `Day ${i + 1}`, sub: formatDay(d, { weekday: true }) })),
+    { value: "", label: t("trip.anytime") },
+    ...days.map((d, i) => ({ value: d, label: t("trip.day", { n: i + 1 }), sub: formatDay(d, { weekday: true }) })),
   ];
 
   const nextOrder = (date: string) => {
@@ -185,11 +208,11 @@ function TripView({
       }
     }
     await navigator.clipboard.writeText(url);
-    toast({ text: "Link copied" });
+    toast({ text: t("common.linkCopied") });
   };
 
   const duplicate = async () => {
-    toast({ text: "Copying…" });
+    toast({ text: t("trip.copying") });
     const newId = await duplicateTrip(trip, places, uid);
     router.push(`/trips/${newId}`);
   };
@@ -205,8 +228,11 @@ function TripView({
       profiles={profiles}
       isOwner={isOwner}
       expenses={expenses}
+      payments={payments}
+      uid={uid}
       canSpend={isMember}
-      onOtherCosts={() => setCostSheet({ placeId: "", title: "Other costs" })}
+      onOtherCosts={() => setCostSheet({ placeId: "", title: t("trip.otherCosts") })}
+      onSplit={() => setSettling(true)}
       onInvite={() => setInviting(true)}
       onEdit={() => setEditingTrip(true)}
     />
@@ -227,24 +253,24 @@ function TripView({
     <div className="mx-auto max-w-6xl px-5 pt-[max(0.5rem,env(safe-area-inset-top))] md:px-10 md:pt-8">
       {/* Top row */}
       <div className="mb-3 flex items-center justify-between">
-        <button onClick={goBack} className="icon-btn -ml-2" aria-label="Back">
+        <button onClick={goBack} className="icon-btn -ml-2" aria-label={t("common.back")}>
           <ArrowLeft size={21} />
         </button>
         <div className="flex items-center gap-1">
-          <button className="icon-btn" onClick={share} aria-label="Share">
+          <button className="icon-btn" onClick={share} aria-label={t("trip.share")}>
             <Share2 size={19} />
           </button>
           <TripMenu
             items={[
-              isMember && { label: "Edit trip", Icon: Pencil, run: () => setEditingTrip(true) },
-              isOwner && { label: "Invite friends", Icon: UserPlus, run: () => setInviting(true) },
-              { label: "Copy link", Icon: Link2, run: async () => {
+              isMember && { label: t("trip.editTrip"), Icon: Pencil, run: () => setEditingTrip(true) },
+              isOwner && { label: t("trip.menu.invite"), Icon: UserPlus, run: () => setInviting(true) },
+              { label: t("trip.menu.copyLink"), Icon: Link2, run: async () => {
                   await navigator.clipboard.writeText(`${window.location.origin}/trips/${trip.id}`);
-                  toast({ text: "Link copied" });
+                  toast({ text: t("common.linkCopied") });
                 } },
-              { label: isMember ? "Duplicate" : "Save a copy", Icon: Copy, run: duplicate },
-              isMember && !isOwner && { label: "Leave trip", Icon: DoorOpen, run: () => setConfirm("leave"), danger: true },
-              isOwner && { label: "Delete trip", Icon: Trash2, run: () => setConfirm("delete"), danger: true },
+              { label: isMember ? t("trip.menu.duplicate") : t("trip.menu.saveCopy"), Icon: Copy, run: duplicate },
+              isMember && !isOwner && { label: t("trip.menu.leave"), Icon: DoorOpen, run: () => setConfirm("leave"), danger: true },
+              isOwner && { label: t("trip.menu.delete"), Icon: Trash2, run: () => setConfirm("delete"), danger: true },
             ]}
           />
         </div>
@@ -257,7 +283,7 @@ function TripView({
             disabled={!isMember}
             onClick={() => setEditingTrip(true)}
             className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-sand/60 text-[2rem] emoji md:h-20 md:w-20 md:text-[2.75rem]"
-            aria-label="Edit trip"
+            aria-label={t("trip.editTrip")}
           >
             {trip.emoji}
           </button>
@@ -265,14 +291,14 @@ function TripView({
             <h1 className="font-display text-[1.75rem] font-semibold leading-[1.08] text-forest md:text-5xl">{trip.name}</h1>
             <p className="mt-1 text-[15px] text-muted">
               {formatRange(trip.startDate, trip.endDate)}
-              {length > 0 && ` · ${length} day${length > 1 ? "s" : ""}`}
+              {length > 0 && ` · ${t(length > 1 ? "trip.days_other" : "trip.days_one", { n: length })}`}
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <span className={`tag ${phase === "now" ? "bg-pink text-white" : phase === "upcoming" ? "bg-pink-soft text-pink-deep" : "bg-sand text-forest/70"}`}>
                 {countdownLabel(trip.startDate, trip.endDate)}
               </span>
               <span className="tag bg-moss text-forest">
-                <vis.Icon size={12} strokeWidth={2.5} /> {vis.short}
+                <vis.Icon size={12} strokeWidth={2.5} /> {t(vis.short)}
               </span>
             </div>
           </div>
@@ -282,12 +308,12 @@ function TripView({
           <button onClick={() => (isOwner ? setInviting(true) : setTab("overview"))} className="flex items-center gap-2.5 rounded-lg py-1 pl-1 pr-3 transition hover:bg-cream">
             <AvatarStack ids={trip.memberIds} profiles={profiles} size={30} />
             <span className="text-sm font-semibold text-forest">
-              {trip.memberIds.length === 1 ? (isOwner ? "Just you" : owner?.displayName) : `${trip.memberIds.length} planning`}
+              {trip.memberIds.length === 1 ? (isOwner ? t("trip.justYou") : owner?.displayName) : t("trip.planning", { n: trip.memberIds.length })}
             </span>
           </button>
           {isOwner && (
             <button className="btn btn-outline btn-sm" onClick={() => setInviting(true)}>
-              <UserPlus size={15} /> Invite
+              <UserPlus size={15} /> {t("trip.invite")}
             </button>
           )}
         </div>
@@ -297,29 +323,26 @@ function TripView({
       {!isMember && (
         <div className="mb-5 flex items-center gap-3 rounded-2xl bg-sand/60 px-4 py-3">
           <p className="flex-1 text-sm text-forest">
-            {owner ? `${owner.displayName.split(" ")[0]} shared this trip with you.` : "This trip was shared with you."} You can view it or save
-            your own copy.
+            {owner ? t("trip.viewer.sharedBy", { name: owner.displayName.split(" ")[0] }) : t("trip.viewer.shared")}
           </p>
           <button className="btn btn-forest btn-sm shrink-0" onClick={duplicate}>
-            <Copy size={15} /> Save a copy
+            <Copy size={15} /> {t("trip.menu.saveCopy")}
           </button>
         </div>
       )}
 
       {/* Mobile tabs */}
       <div className="sticky top-0 z-20 -mx-5 mb-4 bg-paper/95 px-5 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur-sm md:hidden">
-        <div className="grid grid-cols-3 rounded-xl bg-cream p-1">
-          {(["plan", "overview", "activity"] as MobileTab[]).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`relative h-9 rounded-lg text-sm font-semibold capitalize transition-colors ${tab === t ? "text-cream" : "text-forest"}`}
-            >
-              {tab === t && <motion.span layoutId="trip-tab" className="absolute inset-0 rounded-lg bg-forest" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
-              <span className="relative">{t}</span>
-            </button>
-          ))}
-        </div>
+        <Segmented
+          id="trip-tab"
+          value={tab}
+          onChange={setTab}
+          options={[
+            ["plan", t("trip.tab.plan")],
+            ["overview", t("trip.tab.overview")],
+            ["activity", t("trip.tab.activity")],
+          ]}
+        />
       </div>
 
       <div className="md:grid md:grid-cols-[minmax(0,1fr)_20rem] md:gap-10 lg:grid-cols-[minmax(0,1fr)_22rem]">
@@ -329,11 +352,11 @@ function TripView({
           {!placesLoaded ? (
             <PlaceRowsSkeleton />
           ) : places.length === 0 && !isMember ? (
-            <EmptyState title="Nothing planned yet" />
+            <EmptyState title={t("trip.empty.nothingPlanned")} />
           ) : places.length === 0 && days.length === 0 ? (
             <EmptyState
-              title="Add your first place"
-              body="Paste a Google Maps link above, or type a name."
+              title={t("trip.empty.firstPlace")}
+              body={t("trip.empty.firstPlaceBody")}
             />
           ) : (
             <Itinerary
@@ -343,10 +366,10 @@ function TripView({
               canEdit={isMember}
               canLike
               profiles={profiles}
-              onOpen={(p) => setPlaceSheet({ place: p, prefill: null })}
+              onOpen={(p) => openPlace(p, "details")}
               onAdd={(date) => openNew({ date })}
               costs={costs}
-              onCosts={(p) => setCostSheet({ placeId: p.id, title: p.name })}
+              onCosts={(p) => openPlace(p, "costs")}
             />
           )}
         </div>
@@ -373,6 +396,11 @@ function TripView({
         comments={sheetComments}
         onCommentPosted={(c) => setPlaceComments(c.placeId, (list) => (list.some((x) => x.id === c.id) ? list : [...list, c]))}
         onCommentDeleted={(placeId, cid) => setPlaceComments(placeId, (list) => list.filter((x) => x.id !== cid))}
+        tab={placeTab}
+        onTab={setPlaceTab}
+        costs={sheetPlace ? expenses.filter((e) => e.placeId === sheetPlace.id) : []}
+        crew={trip.memberIds}
+        profiles={profiles}
       />
       <ExpenseSheet
         open={!!costSheet}
@@ -383,32 +411,44 @@ function TripView({
         title={costSheet?.title ?? ""}
         expenses={sheetCosts}
         profiles={profiles}
+        crew={trip.memberIds}
         canEdit={isMember}
+      />
+      <SettleSheet
+        open={settling}
+        onClose={() => setSettling(false)}
+        tripId={trip.id}
+        uid={uid}
+        crew={trip.memberIds}
+        places={places}
+        expenses={expenses}
+        payments={payments}
+        profiles={profiles}
       />
       <TripEditor open={editingTrip} onClose={() => setEditingTrip(false)} trip={trip} />
       <InviteSheet open={inviting} onClose={() => setInviting(false)} trip={trip} uid={uid} />
       <ConfirmSheet
         open={confirm === "delete"}
         onClose={() => setConfirm(null)}
-        title="Delete this trip?"
-        body={`“${trip.name}” and its ${trip.placeCount} places will be gone for everyone.`}
-        confirmLabel="Delete"
+        title={t("trip.confirmDelete.title")}
+        body={t("trip.confirmDelete.body", { name: trip.name, n: trip.placeCount })}
+        confirmLabel={t("common.delete")}
         onConfirm={async () => {
           router.push("/");
           await deleteTrip(trip.id);
-          toast({ text: "Trip deleted" });
+          toast({ text: t("trip.deleted") });
         }}
       />
       <ConfirmSheet
         open={confirm === "leave"}
         onClose={() => setConfirm(null)}
-        title="Leave this trip?"
-        body="You won't be able to edit it anymore."
-        confirmLabel="Leave"
+        title={t("trip.confirmLeave.title")}
+        body={t("trip.confirmLeave.body")}
+        confirmLabel={t("trip.confirmLeave.confirm")}
         onConfirm={async () => {
           await leaveTrip(trip, uid);
           router.push("/");
-          toast({ text: "You left the trip" });
+          toast({ text: t("trip.left") });
         }}
       />
     </div>
@@ -420,17 +460,18 @@ function AddPlaceBar({ onResolved }: { onResolved: (p: Partial<PlaceInput>) => v
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const toast = useToast();
+  const { t } = useT();
 
   const submit = async (text = value) => {
-    const t = text.trim();
-    if (!t) {
+    const input = text.trim();
+    if (!input) {
       onResolved({});
       return;
     }
-    const url = extractUrl(t);
+    const url = extractUrl(input);
     if (url && isMapsUrl(url)) {
       setBusy(true);
-      const parsed = await resolvePlaceInput(t);
+      const parsed = await resolvePlaceInput(input);
       setBusy(false);
       setValue("");
       if (parsed) {
@@ -439,11 +480,11 @@ function AddPlaceBar({ onResolved }: { onResolved: (p: Partial<PlaceInput>) => v
       }
     }
     if (url) {
-      toast({ text: "Only Google Maps links for now" });
+      toast({ text: t("trip.add.onlyMaps") });
       return;
     }
     setValue("");
-    onResolved({ name: t });
+    onResolved({ name: input });
   };
 
   return (
@@ -457,7 +498,7 @@ function AddPlaceBar({ onResolved }: { onResolved: (p: Partial<PlaceInput>) => v
       <MapPin size={18} className="shrink-0 text-muted" />
       <input
         className="min-w-0 flex-1 bg-transparent py-2 text-base outline-none placeholder:text-[#9aa49c]"
-        placeholder="Paste a Maps link or type a place"
+        placeholder={t("trip.add.placeholder")}
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onPaste={(e) => {
@@ -470,7 +511,7 @@ function AddPlaceBar({ onResolved }: { onResolved: (p: Partial<PlaceInput>) => v
         }}
       />
       <button type="submit" className="btn btn-pink btn-sm !h-10 shrink-0" disabled={busy}>
-        {busy ? <Spinner className="h-4 w-4" /> : "Add"}
+        {busy ? <Spinner className="h-4 w-4" /> : t("common.add")}
       </button>
     </form>
   );
@@ -483,8 +524,11 @@ function Overview({
   profiles,
   isOwner,
   expenses,
+  payments,
+  uid,
   canSpend,
   onOtherCosts,
+  onSplit,
   onInvite,
   onEdit,
 }: {
@@ -493,26 +537,41 @@ function Overview({
   profiles: Map<string, UserProfile>;
   isOwner: boolean;
   expenses: Expense[];
+  payments: Payment[];
+  uid: string;
   canSpend: boolean;
   onOtherCosts: () => void;
+  onSplit: () => void;
   onInvite: () => void;
   onEdit: () => void;
 }) {
+  const { t } = useT();
   const length = tripLength(trip.startDate, trip.endDate);
   const scheduled = places.filter((p) => p.date).length;
   const phase = tripPhase(trip.startDate, trip.endDate);
   const vis = VISIBILITY_META[trip.visibility];
+  // Your own balance, plus how many transfers the whole crew still has to make.
+  const { myNet, transfersLeft } = useMemo(() => {
+    if (!canSpend) return { myNet: 0, transfersLeft: 0 };
+    const balances = computeBalances(expenses, payments, trip.memberIds);
+    return {
+      myNet: balances.find((b) => b.uid === uid)?.net ?? 0,
+      transfersLeft: settleUp(balances).length,
+    };
+  }, [canSpend, expenses, payments, trip.memberIds, uid]);
   const todays = phase === "now" ? places.filter((p) => p.date === today()) : [];
 
   return (
     <section className="card flex flex-col gap-5 p-5">
       {phase === "now" && (
         <div>
-          <span className="label">Today</span>
+          <span className="label">{t("trip.overview.today")}</span>
           <p className="text-[15px] font-semibold leading-snug text-ink">
             {todays.length
-              ? todays.slice(0, 3).map((p) => p.name).join(", ") + (todays.length > 3 ? ` and ${todays.length - 3} more` : "")
-              : "Nothing scheduled today"}
+              ? todays.length > 3
+                ? t("trip.overview.andMore", { names: todays.slice(0, 3).map((p) => p.name).join(", "), n: todays.length - 3 })
+                : todays.map((p) => p.name).join(", ")
+              : t("trip.overview.nothingToday")}
           </p>
         </div>
       )}
@@ -521,18 +580,27 @@ function Overview({
 
       {places.length > 0 && length > 0 && (
         <p className="text-sm text-muted">
-          {scheduled} of {places.length} {places.length === 1 ? "place has" : "places have"} a day.
+          {t(places.length === 1 ? "trip.overview.scheduled_one" : "trip.overview.scheduled_other", { done: scheduled, n: places.length })}
         </p>
       )}
 
-        <Spending expenses={expenses} places={places} canSpend={canSpend} onOtherCosts={onOtherCosts} />
+        <Spending
+          expenses={expenses}
+          places={places}
+          canSpend={canSpend}
+          onOtherCosts={onOtherCosts}
+          myNet={myNet}
+          transfersLeft={transfersLeft}
+          onSplit={onSplit}
+          summaryHref={`/trips/${trip.id}/summary`}
+        />
 
         <div>
           <div className="mb-2 flex items-center justify-between">
-            <span className="label !mb-0">Crew</span>
+            <span className="label !mb-0">{t("trip.overview.crew")}</span>
             {isOwner && (
               <button onClick={onInvite} className="text-[13px] font-bold text-pink hover:underline">
-                + Invite
+                {t("trip.invitePlus")}
               </button>
             )}
           </div>
@@ -543,7 +611,7 @@ function Overview({
                 <Link key={m} href={`/u/${m}`} className="-mx-2 flex items-center gap-3 rounded-xl px-2 py-1.5 transition hover:bg-cream">
                   <Avatar profile={p ?? { uid: m, displayName: "", photoURL: "" }} size={32} />
                   <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{p?.displayName ?? "…"}</span>
-                  {m === trip.ownerId && <span className="tag bg-butter text-forest">Organizer</span>}
+                  {m === trip.ownerId && <span className="tag bg-butter text-forest">{t("trip.overview.organizer")}</span>}
                 </Link>
               );
             })}
@@ -553,13 +621,14 @@ function Overview({
         <div className="flex items-center justify-between rounded-2xl bg-cream px-3.5 py-3">
           <span className="flex items-center gap-2.5 text-sm font-semibold text-forest">
             <vis.Icon size={16} />
-            {trip.visibility === "private" && "Only the crew can see this"}
-            {trip.visibility === "friends" && "Visible to all friends"}
-            {trip.visibility === "selected" && `Visible to ${trip.viewerIds.length} friend${trip.viewerIds.length === 1 ? "" : "s"}`}
+            {trip.visibility === "private" && t("trip.overview.visPrivate")}
+            {trip.visibility === "friends" && t("trip.overview.visFriends")}
+            {trip.visibility === "selected" &&
+              t(trip.viewerIds.length === 1 ? "trip.overview.visSelected_one" : "trip.overview.visSelected_other", { n: trip.viewerIds.length })}
           </span>
           {isOwner && (
             <button onClick={onEdit} className="text-[13px] font-bold text-pink hover:underline">
-              Change
+              {t("trip.overview.change")}
             </button>
           )}
         </div>
@@ -573,12 +642,21 @@ function Spending({
   places,
   canSpend,
   onOtherCosts,
+  myNet,
+  transfersLeft,
+  onSplit,
+  summaryHref,
 }: {
   expenses: Expense[];
   places: Place[];
   canSpend: boolean;
   onOtherCosts: () => void;
+  myNet: number; // satang, + you get money back
+  transfersLeft: number; // across the whole crew
+  onSplit: () => void;
+  summaryHref: string;
 }) {
+  const { t, rich } = useT();
   const placeIds = new Set(places.map((p) => p.id));
   // Costs whose place is gone count as "other" so the total never hides money.
   const atPlaces = expenses.filter((e) => e.placeId && placeIds.has(e.placeId));
@@ -591,23 +669,53 @@ function Spending({
   return (
     <div>
       <div className="mb-1 flex items-center justify-between">
-        <span className="label !mb-0">Spending</span>
+        <span className="label !mb-0">{t("trip.spend.title")}</span>
         {canSpend && (
           <button onClick={onOtherCosts} className="text-[13px] font-bold text-pink hover:underline">
-            + Add
+            {t("trip.addPlus")}
           </button>
         )}
       </div>
       <p className="font-display text-3xl font-semibold tabular-nums text-forest">{formatBaht(total)}</p>
       {total > 0 ? (
         <p className="mt-1 text-sm text-muted">
-          <span className="tabular-nums">{formatBaht(sum(atPlaces))}</span> at places ·{" "}
+          {rich("trip.spend.atPlaces", { amount: <span className="tabular-nums">{formatBaht(sum(atPlaces))}</span> })} ·{" "}
           <button onClick={onOtherCosts} className="font-semibold text-forest underline decoration-sand-deep underline-offset-4 hover:decoration-forest">
-            <span className="tabular-nums">{formatBaht(sum(other))}</span> other
+            {rich("trip.spend.other", { amount: <span className="tabular-nums">{formatBaht(sum(other))}</span> })}
           </button>
         </p>
       ) : (
-        <p className="mt-1 text-sm text-muted">Log costs on each place, or add tolls and fuel here.</p>
+        <p className="mt-1 text-sm text-muted">{t("trip.spend.empty")}</p>
+      )}
+      {canSpend && total > 0 && (
+        <button
+          onClick={onSplit}
+          className="mt-3 flex w-full items-center gap-3 rounded-xl bg-cream px-3.5 py-2.5 text-left transition-colors hover:bg-sand/70"
+        >
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-paper text-forest">
+            <HandCoins size={18} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[14px] font-semibold text-forest">{t("trip.spend.split")}</span>
+            <span
+              className={`block text-[12.5px] font-semibold tabular-nums ${myNet > 0 ? "text-forest-3" : myNet < 0 ? "text-pink-deep" : "text-muted"}`}
+            >
+              {myNet > 0
+                ? t("trip.spend.getBack", { amount: formatBaht(toBaht(myNet)) })
+                : myNet < 0
+                  ? t("trip.spend.owe", { amount: formatBaht(toBaht(-myNet)) })
+                  : transfersLeft > 0
+                    ? t(transfersLeft === 1 ? "trip.spend.squareLeft_one" : "trip.spend.squareLeft_other", { n: transfersLeft })
+                    : t("trip.spend.allSettled")}
+            </span>
+          </span>
+          <ChevronRight size={18} className="shrink-0 text-forest/30" />
+        </button>
+      )}
+      {total > 0 && (
+        <Link href={summaryHref} className="mt-2.5 inline-flex text-[13px] font-bold text-pink hover:underline">
+          {t("trip.spend.summary")}
+        </Link>
       )}
     </div>
   );
@@ -627,16 +735,17 @@ function ActivityFeed({
   onMore?: () => void;
   loadingMore: boolean;
 }) {
+  const { t } = useT();
   return (
     <section>
-      <h3 className="mb-3 font-display text-xl font-semibold text-forest">Activity</h3>
+      <h3 className="mb-3 font-display text-xl font-semibold text-forest">{t("trip.tab.activity")}</h3>
       {items.length === 0 ? (
-        <p className="text-sm text-muted">Changes from the crew show up here.</p>
+        <p className="text-sm text-muted">{t("trip.activity.empty")}</p>
       ) : (
         <ol className="relative flex flex-col gap-4 before:absolute before:bottom-2 before:left-[15px] before:top-2 before:w-px before:bg-sand-deep">
             {items.map((a) => {
               const p = profiles.get(a.actorId);
-              const name = a.actorId === uid ? "You" : (p?.displayName.split(" ")[0] ?? "Someone");
+              const name = a.actorId === uid ? t("common.you") : (p?.displayName.split(" ")[0] ?? t("common.someone"));
               return (
                 <li key={a.id} className="relative flex items-start gap-3">
                   <span className="relative">
@@ -658,7 +767,7 @@ function ActivityFeed({
       )}
       {onMore && items.length > 0 && (
         <button type="button" onClick={onMore} disabled={loadingMore} className="btn btn-ghost btn-sm mt-3 w-full text-[13px]">
-          {loadingMore ? "Loading…" : "Show older"}
+          {loadingMore ? t("common.loading") : t("trip.activity.older")}
         </button>
       )}
     </section>
@@ -669,6 +778,7 @@ function ActivityFeed({
 function InviteSheet({ open, onClose, trip, uid }: { open: boolean; onClose: () => void; trip: Trip; uid: string }) {
   const { friendIds } = useSocial();
   const toast = useToast();
+  const { t } = useT();
   const [selected, setSelected] = useState<string[]>(trip.memberIds);
   const [busy, setBusy] = useState(false);
 
@@ -691,10 +801,10 @@ function InviteSheet({ open, onClose, trip, uid }: { open: boolean; onClose: () 
         viewerIds: trip.viewerIds,
         memberIds: selected,
       });
-      toast({ text: "Crew updated" });
+      toast({ text: t("trip.invite.updated") });
       onClose();
     } catch {
-      toast({ text: "Couldn't update the crew" });
+      toast({ text: t("trip.invite.failed") });
     } finally {
       setBusy(false);
     }
@@ -706,14 +816,14 @@ function InviteSheet({ open, onClose, trip, uid }: { open: boolean; onClose: () 
     <Sheet
       open={open}
       onClose={onClose}
-      title="Plan together"
+      title={t("trip.planTogether")}
       footer={
         <button className="btn btn-pink w-full" disabled={busy || !changed} onClick={save}>
-          {busy ? "Saving…" : "Save crew"}
+          {busy ? t("common.saving") : t("trip.invite.save")}
         </button>
       }
     >
-      <p className="mb-4 text-[15px] text-muted">Friends in the crew can add, edit and reorder places.</p>
+      <p className="mb-4 text-[15px] text-muted">{t("trip.invite.body")}</p>
       <FriendPicker
         friendIds={candidates}
         selected={selected}
@@ -727,6 +837,7 @@ function InviteSheet({ open, onClose, trip, uid }: { open: boolean; onClose: () 
 type MenuItem = { label: string; Icon: typeof Copy; run: () => void; danger?: boolean } | false;
 
 function TripMenu({ items }: { items: MenuItem[] }) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -737,7 +848,7 @@ function TripMenu({ items }: { items: MenuItem[] }) {
   }, [open]);
   return (
     <div className="relative" ref={ref}>
-      <button className="icon-btn" onClick={() => setOpen((o) => !o)} aria-label="More" aria-expanded={open}>
+      <button className="icon-btn" onClick={() => setOpen((o) => !o)} aria-label={t("trip.menu.more")} aria-expanded={open}>
         <MoreHorizontal size={21} />
       </button>
       <AnimatePresence>

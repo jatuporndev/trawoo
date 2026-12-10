@@ -10,14 +10,15 @@ import { useSocial } from "@/lib/social";
 import { Avatar, Splash, Wordmark } from "./ui";
 import { TripEditor } from "./TripEditor";
 import { Landing } from "./Landing";
+import { useT, type MsgKey } from "@/lib/i18n";
 
 const CreateTripContext = createContext<() => void>(() => {});
 export const useCreateTrip = () => useContext(CreateTripContext);
 
-const NAV = [
-  { href: "/", label: "Trips", Icon: Compass },
-  { href: "/friends", label: "Friends", Icon: Users },
-  { href: "/profile", label: "You", Icon: UserRound },
+const NAV: { href: string; label: MsgKey; Icon: typeof Compass }[] = [
+  { href: "/", label: "social.nav.trips", Icon: Compass },
+  { href: "/friends", label: "social.nav.friends", Icon: Users },
+  { href: "/profile", label: "social.nav.you", Icon: UserRound },
 ];
 
 function isActive(path: string, href: string) {
@@ -29,6 +30,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { incoming } = useSocial();
   const path = usePathname();
   const [creating, setCreating] = useState(false);
+  const { t } = useT();
 
   if (loading) return <Splash />;
   if (!user) return <Landing />;
@@ -37,14 +39,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <CreateTripContext.Provider value={() => setCreating(true)}>
-      <div className="min-h-dvh md:grid md:grid-cols-[15.5rem_1fr] lg:grid-cols-[17rem_1fr]">
+      <div className="min-h-dvh md:grid md:grid-cols-[15.5rem_1fr] lg:grid-cols-[17rem_1fr] print:block">
         {/* Desktop sidebar */}
-        <aside className="sticky top-0 hidden h-dvh flex-col border-r border-sand px-5 py-7 md:flex">
+        <aside className="sticky top-0 hidden h-dvh flex-col border-r border-sand px-5 py-7 md:flex print:!hidden">
           <Link href="/" className="mb-10 px-2">
             <Wordmark size="text-[2.1rem]" />
           </Link>
           <button className="btn btn-pink mb-6 w-full" onClick={() => setCreating(true)}>
-            <Plus size={18} strokeWidth={2.75} /> New trip
+            <Plus size={18} strokeWidth={2.75} /> {t("social.nav.newTrip")}
           </button>
           <nav className="flex flex-col gap-1">
             {NAV.map(({ href, label, Icon }) => {
@@ -65,7 +67,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     />
                   )}
                   <Icon size={19} className="relative" />
-                  <span className="relative">{label}</span>
+                  <span className="relative">{t(label)}</span>
                   {href === "/friends" && badge > 0 && (
                     <span className="relative ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-pink px-1.5 text-[11px] font-bold text-white">
                       {badge}
@@ -86,7 +88,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {/* Mobile top bar */}
         {!path.startsWith("/trips") && (
-          <header className="px-5 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))] md:hidden">
+          <header className="px-5 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))] md:hidden print:hidden">
             <Link href="/">
               <Wordmark size="text-[1.6rem]" />
             </Link>
@@ -97,7 +99,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
 
       {/* Mobile tab bar */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-sand bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-sand bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm md:hidden print:hidden">
         <div className="mx-auto grid h-16 max-w-md grid-cols-4">
           {NAV.slice(0, 2).map((n) => (
             <TabLink key={n.href} {...n} on={isActive(path, n.href)} badge={n.href === "/friends" ? badge : 0} />
@@ -109,7 +111,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="grid h-7 w-10 place-items-center rounded-lg bg-pink text-white">
               <Plus size={18} strokeWidth={2.75} />
             </span>
-            New
+            {t("social.nav.new")}
           </button>
           <TabLink {...NAV[2]} on={isActive(path, NAV[2].href)} badge={0} />
         </div>
@@ -128,11 +130,12 @@ function TabLink({
   badge,
 }: {
   href: string;
-  label: string;
+  label: MsgKey;
   Icon: typeof Compass;
   on: boolean;
   badge: number;
 }) {
+  const { t } = useT();
   return (
     <Link
       href={href}
@@ -145,7 +148,7 @@ function TabLink({
         <Icon size={22} strokeWidth={on ? 2.4 : 2} />
         {badge > 0 && <span className="absolute -right-1.5 top-0 h-2.5 w-2.5 rounded-full bg-pink ring-2 ring-paper" />}
       </span>
-      {label}
+      {t(label)}
     </Link>
   );
 }

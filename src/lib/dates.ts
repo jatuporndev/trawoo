@@ -42,14 +42,32 @@ export function dayRange(start: string, end: string, cap = 60): string[] {
   return out;
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+// The UI language, set by LanguageProvider before anything renders. Thai uses
+// Thai month and weekday abbreviations, day-month order, a 24-hour clock and CE years.
+let lang: "en" | "th" = "en";
+export function setDateLang(l: "en" | "th") {
+  lang = l;
+}
+
+const MONTHS = {
+  en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+  th: ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."],
+};
+const WEEKDAYS = {
+  en: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+  th: ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."],
+};
+const month = (d: Date) => MONTHS[lang][d.getMonth()];
 
 export function formatDay(s: string, opts: { weekday?: boolean; year?: boolean } = {}): string {
   const d = parseDay(s);
   if (!d) return "";
-  const base = `${MONTHS[d.getMonth()]} ${d.getDate()}`;
-  const wd = opts.weekday ? `${WEEKDAYS[d.getDay()]}, ` : "";
+  if (lang === "th") {
+    const wd = opts.weekday ? `${WEEKDAYS.th[d.getDay()]} ` : "";
+    return `${wd}${d.getDate()} ${month(d)}${opts.year ? ` ${d.getFullYear()}` : ""}`;
+  }
+  const base = `${month(d)} ${d.getDate()}`;
+  const wd = opts.weekday ? `${WEEKDAYS.en[d.getDay()]}, ` : "";
   const yr = opts.year ? `, ${d.getFullYear()}` : "";
   return wd + base + yr;
 }
@@ -57,11 +75,12 @@ export function formatDay(s: string, opts: { weekday?: boolean; year?: boolean }
 export function formatRange(start: string, end: string): string {
   const a = parseDay(start);
   const b = parseDay(end);
-  if (!a) return "No dates yet";
+  if (!a) return lang === "th" ? "ยังไม่กำหนดวัน" : "No dates yet";
   const showYear = a.getFullYear() !== new Date().getFullYear();
   if (!b || start === end) return formatDay(start, { year: showYear });
   if (a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth()) {
-    return `${MONTHS[a.getMonth()]} ${a.getDate()} – ${b.getDate()}${showYear ? `, ${a.getFullYear()}` : ""}`;
+    if (lang === "th") return `${a.getDate()}–${b.getDate()} ${month(a)}${showYear ? ` ${a.getFullYear()}` : ""}`;
+    return `${month(a)} ${a.getDate()} – ${b.getDate()}${showYear ? `, ${a.getFullYear()}` : ""}`;
   }
   const yearB = b.getFullYear() !== new Date().getFullYear() || a.getFullYear() !== b.getFullYear();
   return `${formatDay(start, { year: a.getFullYear() !== b.getFullYear() })} – ${formatDay(end, { year: yearB })}`;
@@ -70,6 +89,7 @@ export function formatRange(start: string, end: string): string {
 export function formatTime(t: string): string {
   if (!/^\d{2}:\d{2}$/.test(t)) return "";
   const [h, m] = t.split(":").map(Number);
+  if (lang === "th") return `${h}:${String(m).padStart(2, "0")} น.`;
   const suffix = h >= 12 ? "pm" : "am";
   const hh = h % 12 === 0 ? 12 : h % 12;
   return m === 0 ? `${hh}${suffix}` : `${hh}:${String(m).padStart(2, "0")}${suffix}`;
@@ -88,17 +108,18 @@ export function tripPhase(start: string, end: string): TripPhase {
 
 export function countdownLabel(start: string, end: string): string {
   const phase = tripPhase(start, end);
-  if (phase === "undated") return "Someday";
+  const th = lang === "th";
+  if (phase === "undated") return th ? "สักวัน" : "Someday";
   if (phase === "now") {
     const day = daysBetween(start, today()) + 1;
-    return `Day ${day}`;
+    return th ? `วันที่ ${day}` : `Day ${day}`;
   }
-  if (phase === "past") return "Past";
+  if (phase === "past") return th ? "ผ่านไปแล้ว" : "Past";
   const n = daysBetween(today(), start);
-  if (n === 1) return "Tomorrow";
-  if (n < 14) return `In ${n} days`;
-  if (n < 60) return `In ${Math.round(n / 7)} weeks`;
-  return `In ${Math.round(n / 30)} months`;
+  if (n === 1) return th ? "พรุ่งนี้" : "Tomorrow";
+  if (n < 14) return th ? `อีก ${n} วัน` : `In ${n} days`;
+  if (n < 60) return th ? `อีก ${Math.round(n / 7)} สัปดาห์` : `In ${Math.round(n / 7)} weeks`;
+  return th ? `อีก ${Math.round(n / 30)} เดือน` : `In ${Math.round(n / 30)} months`;
 }
 
 export function tripLength(start: string, end: string): number {
@@ -107,11 +128,12 @@ export function tripLength(start: string, end: string): number {
 }
 
 export function timeAgo(date: Date | undefined): string {
-  if (!date) return "just now";
+  const th = lang === "th";
+  if (!date) return th ? "เมื่อสักครู่" : "just now";
   const s = Math.max(0, (Date.now() - date.getTime()) / 1000);
-  if (s < 45) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)}m`;
-  if (s < 86400) return `${Math.round(s / 3600)}h`;
-  if (s < 604800) return `${Math.round(s / 86400)}d`;
-  return `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+  if (s < 45) return th ? "เมื่อสักครู่" : "just now";
+  if (s < 3600) return th ? `${Math.round(s / 60)} นาที` : `${Math.round(s / 60)}m`;
+  if (s < 86400) return th ? `${Math.round(s / 3600)} ชม.` : `${Math.round(s / 3600)}h`;
+  if (s < 604800) return th ? `${Math.round(s / 86400)} วัน` : `${Math.round(s / 86400)}d`;
+  return th ? `${date.getDate()} ${month(date)}` : `${month(date)} ${date.getDate()}`;
 }
