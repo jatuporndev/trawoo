@@ -17,7 +17,10 @@ const QUICK = [10, 20, 50];
 /** "Mint covers 10%" · "Mint covers ฿200" */
 export function treatLabel(t: T, treat: Treat, profiles: Map<string, UserProfile>, me: string) {
   const name = firstName(t, profiles, treat.by, me);
-  return treat.pct != null ? t("money.treat.pct", { name, pct: treat.pct }) : t("money.treat.baht", { name, x: formatBaht(treat.baht ?? 0) });
+  const self = treat.by === me; // "You cover", not "You covers"
+  return treat.pct != null
+    ? t(self ? "money.treat.pctMe" : "money.treat.pct", { name, pct: treat.pct })
+    : t(self ? "money.treat.bahtMe" : "money.treat.baht", { name, x: formatBaht(treat.baht ?? 0) });
 }
 
 /** One line for a list row: the single treat, or how many people chip in. */

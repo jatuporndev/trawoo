@@ -87,7 +87,7 @@ export function Sheet({
                 className="flex shrink-0 items-center justify-between gap-3 px-5 pb-2 pt-3 md:px-7 md:pt-6"
                 onPointerDown={(e) => !desktop && drag.start(e)}
               >
-                <h2 className="font-display text-2xl font-semibold leading-tight text-forest">{title}</h2>
+                <h2 className="line-clamp-2 font-display text-2xl font-semibold leading-tight text-forest">{title}</h2>
                 <button className="icon-btn -mr-2 shrink-0" onClick={onClose} aria-label={t("common.close")}>
                   <X size={20} />
                 </button>

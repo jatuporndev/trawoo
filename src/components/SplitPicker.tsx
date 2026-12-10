@@ -24,6 +24,8 @@ export function splitLabel(t: T, split: SplitInput, crew: string[], profiles: Ma
   return everyone ? t("money.split.withEveryone") : t("money.split.ways", { n: who.length });
 }
 
+const MENU_W = 208; // px, the payer menu
+
 /**
  * Who paid one cost: their avatar as a small button, and a menu of the crew
  * under (or over) it. Picking someone saves straight away; there's no Done.
@@ -50,7 +52,7 @@ export function PayerButton({
 }) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ right: number; top?: number; bottom?: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   // Anyone already on this cost stays pickable, even if they've left the crew.
@@ -63,8 +65,9 @@ export function PayerButton({
     if (!open || !button.current) return;
     const r = button.current.getBoundingClientRect();
     const height = 44 * (people.length + (allowNone ? 1 : 0)) + 40;
-    const right = Math.max(8, window.innerWidth - r.right);
-    setPos(window.innerHeight - r.bottom > height + 12 ? { right, top: r.bottom + 6 } : { right, bottom: window.innerHeight - r.top + 6 });
+    // Line up with the button's right edge, but never past either side of the screen
+    const left = Math.min(Math.max(8, r.right - MENU_W), window.innerWidth - MENU_W - 8);
+    setPos(window.innerHeight - r.bottom > height + 12 ? { left, top: r.bottom + 6 } : { left, bottom: window.innerHeight - r.top + 6 });
   }, [open, people.length, allowNone]);
 
   useEffect(() => {
@@ -113,8 +116,8 @@ export function PayerButton({
           <div
             ref={menu}
             role="menu"
-            style={{ position: "fixed", right: pos.right, top: pos.top, bottom: pos.bottom }}
-            className="z-[80] w-52 overflow-hidden rounded-[12px] border border-sand bg-paper py-1 shadow-lift"
+            style={{ position: "fixed", left: pos.left, top: pos.top, bottom: pos.bottom, width: MENU_W }}
+            className="z-[80] overflow-hidden rounded-[12px] border border-sand bg-paper py-1 shadow-lift"
           >
             <p className="px-3 pb-1 pt-1.5 text-[12px] font-semibold text-muted">{heading ?? t("money.whoPaid")}</p>
             {people.map((uid) => (
