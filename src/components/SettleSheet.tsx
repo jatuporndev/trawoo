@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, ChevronDown, ChevronRight, Download, QrCode, TriangleAlert, Undo2 } from "lucide-react";
-import { addPayment, deletePayment, fetchTripPayQr, formatBaht, setPlaceGoers, updateExpenseSplit } from "@/lib/db";
-import { OTHER_BUCKET, computeBalances, costBuckets, paymentId, settleUp, toBaht, type Transfer } from "@/lib/split";
+import { addPayment, deletePayment, fetchTripPayQr, formatBaht, setExpenseTreats, setPlaceGoers, setPlaceTreats, updateExpenseSplit } from "@/lib/db";
+import { OTHER_BUCKET, computeBalances, costBuckets, paymentId, settleUp, sharers, toBaht, toSatang, type Transfer } from "@/lib/split";
+import { TreatEditor, treatsSummary } from "./TreatEditor";
 import type { Expense, Payment, Place, UserProfile } from "@/lib/types";
 import { Sheet } from "./Sheet";
 import { Avatar, PlaceMark } from "./ui";
@@ -46,7 +47,9 @@ export function SettleSheet({
   const [busy, setBusy] = useState("");
   const [splittingId, setSplittingId] = useState<string | null>(null);
   const [openCost, setOpenCost] = useState<string | null>(null); // other costs are split one by one
-
+  const setPayer = (e: Expense, paidBy: string) =>
+    updateExpenseSplit(tripId, e.id, { paidBy, splitWith: e.splitWith }).catch(() => toast({ text: tr("common.couldntSave") }));
+  const splittingPlace = splittingId && splittingId !== OTHER_BUCKET ? (places.find((p) => p.id === splittingId) ?? null) : null;
 
   // Costs grouped by place; costs on deleted places count as "other".
   const buckets = useMemo(() => costBuckets(places, expenses), [places, expenses]);
@@ -55,7 +58,7 @@ export function SettleSheet({
     if (open) setPaying(null);
   }, [open]);
 
-  const balances = useMemo(() => computeBalances(expenses, payments, crew), [expenses, payments, crew]);
+  const balances = useMemo(() => computeBalances(expenses, payments, crew, places), [expenses, payments, crew, places]);
   const transfers = useMemo(() => settleUp(balances), [balances]);
   const total = expenses.reduce((s, e) => s + e.amount, 0);
   const noPayer = expenses.filter((e) => !e.paidBy);
@@ -64,9 +67,7 @@ export function SettleSheet({
     return b ? bucketLabel(b) : "";
   };
 
-  const shown = balances
-    .filter((b) => b.paid || b.share || b.net)
-    .sort((a, b) => (a.uid === uid ? -1 : b.uid === uid ? 1 : b.net - a.net));
+  const shown = balances.filter((b) => b.paid || b.share || b.net).sort((a, b) => (a.uid === uid ? -1 : b.uid === uid ? 1 : b.net - a.net));
 
   const bucketLabel = (b: { id: string; name: string }) => (b.id === OTHER_BUCKET ? tr("money.otherCosts") : b.name);
   const name = (id: string) => firstName(tr, profiles, id, uid);
@@ -95,7 +96,9 @@ export function SettleSheet({
       <Sheet open={open} onClose={onClose} title={tr("money.settle.title")}>
         <p className="font-display text-4xl font-semibold leading-none tabular-nums text-forest">{formatBaht(total)}</p>
         <p className="mt-1.5 text-sm text-muted">
-          {tr(expenses.length === 1 ? "money.costs_one" : "money.costs_other", { n: expenses.length })}
+          {tr(expenses.length === 1 ? "money.costs_one" : "money.costs_other", {
+            n: expenses.length,
+          })}
         </p>
 
         {noPayer.length > 0 && (
@@ -113,13 +116,7 @@ export function SettleSheet({
                     {e.label && <span className="block truncate text-[12px] text-muted">{placeName(e)}</span>}
                   </span>
                   <span className="shrink-0 text-[14px] font-semibold tabular-nums text-forest">{formatBaht(e.amount)}</span>
-                  <PayerButton
-                    value=""
-                    crew={crew}
-                    profiles={profiles}
-                    me={uid}
-                    onChange={(paidBy) => updateExpenseSplit(tripId, e.id, { paidBy, splitWith: e.splitWith }).catch(() => toast({ text: tr("common.couldntSave") }))}
-                  />
+                  <PayerButton value="" crew={crew} profiles={profiles} me={uid} onChange={(paidBy) => setPayer(e, paidBy)} />
                 </div>
               ))}
             </div>
@@ -133,8 +130,11 @@ export function SettleSheet({
             <div className="card divide-y divide-sand overflow-hidden">
               {buckets.list.map((b) => {
                 const other = b.id === OTHER_BUCKET;
-                const group = (places.find((x) => x.id === b.id)?.goers ?? []).filter((g) => crew.includes(g));
+                const pl = places.find((x) => x.id === b.id);
+                const group = (pl?.goers ?? []).filter((g) => crew.includes(g));
+                const treatNote = pl?.treats.length ? ` · ${treatsSummary(tr, pl.treats, profiles, uid)}` : "";
                 const everyone = !group.length || crew.every((c) => group.includes(c));
+                const payers = [...new Set(expenses.filter((e) => buckets.bucketOf(e) === b.id && e.paidBy).map((e) => e.paidBy))];
                 return (
                   <button
                     key={b.id}
@@ -151,10 +151,11 @@ export function SettleSheet({
                         {other
                           ? tr(b.count === 1 ? "money.costs_one" : "money.costs_other", { n: b.count })
                           : everyone
-                            ? tr("money.everyone")
-                            : group.map(name).join(", ")}
+                            ? tr("money.everyone") + treatNote
+                            : group.map(name).join(", ") + treatNote}
                       </span>
                     </span>
+                    <Payers uids={payers} profiles={profiles} />
                     <span className="shrink-0 text-[14px] font-semibold tabular-nums text-forest">{formatBaht(b.total)}</span>
                     <ChevronRight size={16} className="-mr-1 shrink-0 text-forest/30" />
                   </button>
@@ -179,9 +180,27 @@ export function SettleSheet({
               return (
                 <div key={key} className="flex items-center gap-3 px-3.5 py-3">
                   <span className="flex shrink-0 items-center gap-1">
-                    <Avatar profile={profiles.get(t.from) ?? { uid: t.from, displayName: "", photoURL: "" }} size={22} />
+                    <Avatar
+                      profile={
+                        profiles.get(t.from) ?? {
+                          uid: t.from,
+                          displayName: "",
+                          photoURL: "",
+                        }
+                      }
+                      size={22}
+                    />
                     <ArrowRight size={12} strokeWidth={2.5} className="text-muted" />
-                    <Avatar profile={profiles.get(t.to) ?? { uid: t.to, displayName: "", photoURL: "" }} size={22} />
+                    <Avatar
+                      profile={
+                        profiles.get(t.to) ?? {
+                          uid: t.to,
+                          displayName: "",
+                          photoURL: "",
+                        }
+                      }
+                      size={22}
+                    />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="line-clamp-2 block text-[14px] leading-snug text-ink">
@@ -214,18 +233,26 @@ export function SettleSheet({
             <div className="card divide-y divide-sand overflow-hidden">
               {shown.map((b) => (
                 <div key={b.uid} className="flex items-center gap-3 px-3.5 py-2.5">
-                  <Avatar profile={profiles.get(b.uid) ?? { uid: b.uid, displayName: "", photoURL: "" }} size={30} />
+                  <Avatar
+                    profile={
+                      profiles.get(b.uid) ?? {
+                        uid: b.uid,
+                        displayName: "",
+                        photoURL: "",
+                      }
+                    }
+                    size={30}
+                  />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[14px] font-semibold text-ink">{name(b.uid)}</span>
                     <span className="block truncate text-[12.5px] tabular-nums text-muted">
-                      {tr("money.paidShare", { paid: formatBaht(toBaht(b.paid)), share: formatBaht(toBaht(b.share)) })}
+                      {tr("money.paidShare", {
+                        paid: formatBaht(toBaht(b.paid)),
+                        share: formatBaht(toBaht(b.share)),
+                      })}
                     </span>
                   </span>
-                  <span
-                    className={`shrink-0 text-[14px] font-semibold tabular-nums ${
-                      b.net > 0 ? "text-forest-3" : b.net < 0 ? "text-pink-deep" : "text-muted"
-                    }`}
-                  >
+                  <span className={`shrink-0 text-[14px] font-semibold tabular-nums ${b.net > 0 ? "text-forest-3" : b.net < 0 ? "text-pink-deep" : "text-muted"}`}>
                     {b.net > 0 ? tr("money.gets", { x: formatBaht(toBaht(b.net)) }) : b.net < 0 ? tr("money.owes", { x: formatBaht(toBaht(-b.net)) }) : tr("money.even")}
                   </span>
                 </div>
@@ -278,27 +305,47 @@ export function SettleSheet({
                 const isOpen = openCost === e.id;
                 return (
                   <div key={e.id}>
-                    <button
-                      className="flex min-h-12 w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-cream"
-                      aria-expanded={isOpen}
-                      onClick={() => setOpenCost(isOpen ? null : e.id)}
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className={`block truncate text-[15px] ${e.label ? "text-ink" : "text-muted"}`}>{e.label || tr("money.unnamed")}</span>
-                        <span className="block truncate text-[12.5px] text-muted">{splitLabel(tr, e, crew, profiles, uid)}</span>
-                      </span>
-                      <span className="shrink-0 text-[14px] font-semibold tabular-nums text-forest">{formatBaht(e.amount)}</span>
-                      <ChevronDown size={16} className={`-mr-1 shrink-0 text-forest/30 transition-transform ${isOpen ? "rotate-180" : ""}`} />
-                    </button>
+                    <div className="flex items-center gap-2 pr-3.5 transition-colors hover:bg-cream">
+                      <button
+                        className="flex min-h-12 min-w-0 flex-1 items-center gap-3 py-2.5 pl-3.5 text-left"
+                        aria-expanded={isOpen}
+                        onClick={() => setOpenCost(isOpen ? null : e.id)}
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className={`block truncate text-[15px] ${e.label ? "text-ink" : "text-muted"}`}>{e.label || tr("money.unnamed")}</span>
+                          <span className="block truncate text-[12.5px] text-muted">
+                            {splitLabel(tr, e, crew, profiles, uid)}
+                            {e.treats?.length ? ` · ${treatsSummary(tr, e.treats, profiles, uid)}` : ""}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-[14px] font-semibold tabular-nums text-forest">{formatBaht(e.amount)}</span>
+                        <ChevronDown size={16} className={`-mr-1 shrink-0 text-forest/30 transition-transform ${isOpen ? "rotate-180" : ""}`} />
+                      </button>
+                      <PayerButton value={e.paidBy} crew={crew} profiles={profiles} me={uid} allowNone onChange={(paidBy) => setPayer(e, paidBy)} />
+                    </div>
                     {isOpen && (
                       <div className="px-3.5 pb-3.5">
                         <GoersPicker
                           uid={uid}
                           value={e.splitWith}
-                          onSave={(group) => updateExpenseSplit(tripId, e.id, { paidBy: e.paidBy, splitWith: group })}
+                          onSave={(group) =>
+                            updateExpenseSplit(tripId, e.id, {
+                              paidBy: e.paidBy,
+                              splitWith: group,
+                            })
+                          }
                           crew={crew}
                           profiles={profiles}
                           canEdit
+                        />
+                        <TreatEditor
+                          uid={uid}
+                          crew={crew}
+                          profiles={profiles}
+                          treats={e.treats ?? []}
+                          total={e.paidBy ? toSatang(e.amount) : 0}
+                          sharers={sharers(e, crew).length}
+                          onSave={(treats) => setExpenseTreats(tripId, e.id, treats)}
                         />
                       </div>
                     )}
@@ -306,19 +353,45 @@ export function SettleSheet({
                 );
               })}
           </div>
-        ) : splittingId ? (
-          <GoersPicker
-            uid={uid}
-            value={places.find((p) => p.id === splittingId)?.goers ?? []}
-            onSave={(group) => {
-              const place = places.find((p) => p.id === splittingId);
-              const costs = expenses.filter((e) => buckets.bucketOf(e) === splittingId);
-              return place ? setPlaceGoers(tripId, place, costs, group) : Promise.resolve();
-            }}
-            crew={crew}
-            profiles={profiles}
-            canEdit
-          />
+        ) : splittingPlace ? (
+          <>
+            <span className="label">{tr("money.byPlace.costs")}</span>
+            <div className="card mb-4 divide-y divide-sand overflow-hidden">
+              {expenses
+                .filter((e) => buckets.bucketOf(e) === splittingPlace.id)
+                .map((e) => (
+                  <div key={e.id} className="flex min-h-12 items-center gap-3 px-3.5 py-2">
+                    <span className={`min-w-0 flex-1 truncate text-[15px] ${e.label ? "text-ink" : "text-muted"}`}>{e.label || tr("money.unnamed")}</span>
+                    <span className="shrink-0 text-[14px] font-semibold tabular-nums text-forest">{formatBaht(e.amount)}</span>
+                    <PayerButton value={e.paidBy} crew={crew} profiles={profiles} me={uid} allowNone onChange={(paidBy) => setPayer(e, paidBy)} />
+                  </div>
+                ))}
+            </div>
+            <GoersPicker
+              uid={uid}
+              value={splittingPlace.goers}
+              onSave={(group) =>
+                setPlaceGoers(
+                  tripId,
+                  splittingPlace,
+                  expenses.filter((e) => buckets.bucketOf(e) === splittingPlace.id),
+                  group,
+                )
+              }
+              crew={crew}
+              profiles={profiles}
+              canEdit
+            />
+            <TreatEditor
+              uid={uid}
+              crew={crew}
+              profiles={profiles}
+              treats={splittingPlace.treats}
+              total={expenses.filter((e) => buckets.bucketOf(e) === splittingPlace.id && e.paidBy).reduce((s, e) => s + toSatang(e.amount), 0)}
+              sharers={splittingPlace.goers.filter((g) => crew.includes(g)).length || crew.length}
+              onSave={(treats) => setPlaceTreats(tripId, splittingPlace.id, treats)}
+            />
+          </>
         ) : null}
       </Sheet>
 
@@ -434,7 +507,10 @@ function PaySheet({
 function BankApps() {
   const { t } = useT();
   // Platform is only known in the browser; render nothing until then.
-  const [state, setState] = useState<{ platform: Platform; apps: BankApp[] } | null>(null);
+  const [state, setState] = useState<{
+    platform: Platform;
+    apps: BankApp[];
+  } | null>(null);
   useEffect(() => {
     const platform = detectPlatform();
     setState({ platform, apps: orderByLast(bankAppsFor(platform)) });
@@ -460,5 +536,19 @@ function BankApps() {
         ))}
       </div>
     </div>
+  );
+}
+
+/** Who paid at a place: up to 3 small overlapping avatars. */
+function Payers({ uids, profiles }: { uids: string[]; profiles: Map<string, UserProfile> }) {
+  if (!uids.length) return null;
+  return (
+    <span className="flex shrink-0 -space-x-1.5">
+      {uids.slice(0, 3).map((u) => (
+        <span key={u} className="rounded-full ring-2 ring-paper">
+          <Avatar profile={profiles.get(u) ?? { uid: u, displayName: "", photoURL: "" }} size={22} />
+        </span>
+      ))}
+    </span>
   );
 }

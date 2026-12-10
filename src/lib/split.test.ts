@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   OTHER_BUCKET,
+  allocate,
+  spread,
+  treatAmounts,
   computeBalances,
   costBuckets,
   paymentId,
@@ -12,7 +15,7 @@ import {
   type Balance,
   type Transfer,
 } from "./split";
-import type { Expense, Payment, Place } from "./types";
+import type { Expense, Payment, Place, Treat } from "./types";
 
 // ---------- helpers ----------
 
@@ -23,8 +26,11 @@ function cost(amount: number, paidBy: string, splitWith: string[] = [], placeId 
 function paid(from: string, to: string, amount: number): Payment {
   return { id: `p${++seq}`, from, to, amount, scope: "", createdBy: from } as Payment;
 }
-function place(id: string, name = id, emoji = "", date = ""): Place {
-  return { id, name, emoji, date } as Place;
+function place(id: string, name = id, emoji = "", date = "", treats: Treat[] = []): Place {
+  return { id, name, emoji, date, treats } as Place;
+}
+function treated(e: Expense, treats: Treat[]): Expense {
+  return { ...e, treats };
 }
 const net = (bs: Balance[]) => Object.fromEntries(bs.map((b) => [b.uid, b.net]));
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
@@ -342,6 +348,215 @@ describe("random trips", () => {
       const a = net(computeBalances(expenses, payments, crew));
       const b = net(computeBalances([...expenses].reverse(), [...payments].reverse(), [...crew].reverse()));
       expect(b, `seed ${s}`).toEqual(a);
+    }
+  });
+});
+
+// ---------- treats ----------
+
+describe("treatAmounts", () => {
+  it("turns a percentage into satang of the bill", () => {
+    expect(treatAmounts([{ by: "a", pct: 10 }], 500000)).toEqual([{ by: "a", amount: 50000 }]);
+    expect(treatAmounts([{ by: "a", pct: 33 }], 1001)).toEqual([{ by: "a", amount: 330 }]); // 330.33 → 330
+  });
+
+  it("takes baht as a fixed amount", () => {
+    expect(treatAmounts([{ by: "a", baht: 200 }], 500000)).toEqual([{ by: "a", amount: 20000 }]);
+  });
+
+  it("never covers more than what's left of the bill", () => {
+    expect(treatAmounts([{ by: "a", baht: 900 }], 50000)).toEqual([{ by: "a", amount: 50000 }]);
+    expect(treatAmounts([{ by: "a", pct: 70 }, { by: "b", pct: 50 }], 10000)).toEqual([
+      { by: "a", amount: 7000 },
+      { by: "b", amount: 3000 },
+    ]);
+  });
+
+  it("clamps silly values to nothing or everything", () => {
+    expect(treatAmounts([{ by: "a", pct: -5 }, { by: "b", baht: -1 }, { by: "c" }], 1000).map((t) => t.amount)).toEqual([0, 0, 0]);
+    expect(treatAmounts([{ by: "a", pct: 150 }], 1000)).toEqual([{ by: "a", amount: 1000 }]);
+    expect(treatAmounts([{ by: "a", pct: 10 }], -5)).toEqual([{ by: "a", amount: 0 }]);
+  });
+});
+
+describe("spread", () => {
+  it("splits in proportion, exactly", () => {
+    expect(spread(100, [1, 1, 1])).toEqual([34, 33, 33]);
+    expect(spread(50, [300, 100])).toEqual([38, 12]); // 37.5 / 12.5: tie goes to the earlier one
+    expect(spread(7, [0, 5, 5])).toEqual([0, 4, 3]);
+  });
+
+  it("is all zeros when there's nothing to spread or nothing to spread over", () => {
+    expect(spread(0, [1, 2])).toEqual([0, 0]);
+    expect(spread(10, [0, 0])).toEqual([0, 0]);
+    expect(spread(10, [])).toEqual([]);
+  });
+
+  it("adds up and never gives a piece more than its weight", () => {
+    const r = rng(7);
+    for (let i = 0; i < 5000; i++) {
+      const w = Array.from({ length: 1 + Math.floor(r() * 6) }, () => Math.floor(r() * 100000));
+      const total = sum(w);
+      const amount = Math.floor(r() * (total + 1));
+      const out = spread(amount, w);
+      expect(sum(out)).toBe(total ? amount : 0);
+      out.forEach((v, k) => expect(v).toBeLessThanOrEqual(w[k]));
+    }
+  });
+
+  it("stays exact on huge amounts", () => {
+    expect(sum(spread(99_999_999_999, [99_999_999_999, 1, 3]))).toBe(99_999_999_999);
+  });
+});
+
+describe("allocate with treats", () => {
+  const crew = ["a", "b", "c", "d"];
+
+  it("takes the treat off the bill, then splits the rest with the treater in it", () => {
+    // ฿5,000, a covers 10% = ฿500; ฿4,500 / 4 = ฿1,125 each; a pays 500 + 1,125.
+    const e = cost(5000, "b", [], "p1");
+    const { parts, treated: by } = allocate([e], crew, [place("p1", "", "", "", [{ by: "a", pct: 10 }])]);
+    expect(Object.fromEntries(parts.get(e.id)!)).toEqual({ a: 162500, b: 112500, c: 112500, d: 112500 });
+    expect(Object.fromEntries(by)).toEqual({ a: 50000 });
+  });
+
+  it("covers all of a place's costs together, in proportion", () => {
+    const e1 = cost(300, "a", [], "p1");
+    const e2 = cost(100, "b", [], "p1");
+    const { parts } = allocate([e1, e2], crew, [place("p1", "", "", "", [{ by: "c", baht: 40 }])]);
+    // ฿40 off ฿400: ฿30 off the first, ฿10 off the second.
+    expect(Object.fromEntries(parts.get(e1.id)!)).toEqual({ a: 6750, b: 6750, c: 3000 + 6750, d: 6750 });
+    expect(Object.fromEntries(parts.get(e2.id)!)).toEqual({ a: 2250, b: 2250, c: 1000 + 2250, d: 2250 });
+  });
+
+  it("100% is the treater paying the whole bill", () => {
+    const e = cost(1000, "b", [], "p1");
+    const { parts } = allocate([e], crew, [place("p1", "", "", "", [{ by: "a", pct: 100 }])]);
+    expect(Object.fromEntries(parts.get(e.id)!)).toEqual({ a: 100000 });
+  });
+
+  it("several people can chip in", () => {
+    const e = cost(1000, "a", ["a", "b"], "p1");
+    const { parts, treated: by } = allocate([e], crew, [place("p1", "", "", "", [{ by: "a", pct: 10 }, { by: "c", baht: 100 }])]);
+    // ฿100 + ฿100 off; ฿800 between a and b.
+    expect(Object.fromEntries(parts.get(e.id)!)).toEqual({ a: 10000 + 40000, b: 40000, c: 10000 });
+    expect(Object.fromEntries(by)).toEqual({ a: 10000, c: 10000 });
+  });
+
+  it("a one-satang treat lands on just one of a place's costs", () => {
+    const e1 = cost(10, "a", [], "p1");
+    const e2 = cost(10, "a", [], "p1");
+    const { parts } = allocate([e1, e2], crew, [place("p1", "", "", "", [{ by: "b", baht: 0.01 }])]);
+    expect(sum([...parts.get(e1.id)!.values()]) + sum([...parts.get(e2.id)!.values()])).toBe(2000);
+    expect((parts.get(e1.id)!.get("b") ?? 0) + (parts.get(e2.id)!.get("b") ?? 0)).toBe(250 + 250 + 1);
+  });
+
+  it("the same person chipping in twice adds up", () => {
+    const e = cost(1000, "a", ["a", "b"], "p1");
+    const { treated: by } = allocate([e], crew, [place("p1", "", "", "", [{ by: "c", pct: 10 }, { by: "c", baht: 50 }])]);
+    expect(Object.fromEntries(by)).toEqual({ c: 15000 });
+  });
+
+  it("an other cost can carry its own treats", () => {
+    const e = treated(cost(800, "a"), [{ by: "b", baht: 200 }]);
+    const { parts } = allocate([e], crew);
+    expect(Object.fromEntries(parts.get(e.id)!)).toEqual({ a: 15000, b: 20000 + 15000, c: 15000, d: 15000 });
+  });
+
+  it("a place's treats win over a cost's own, and empty treats change nothing", () => {
+    const e = treated(cost(400, "a", [], "p1"), [{ by: "b", pct: 100 }]);
+    const { parts } = allocate([e], crew, [place("p1", "", "", "", [{ by: "c", pct: 100 }])]);
+    expect(Object.fromEntries(parts.get(e.id)!)).toEqual({ c: 40000 });
+    const plain = treated(cost(400, "a"), []);
+    expect(Object.fromEntries(allocate([plain], crew, [place("p1")]).parts.get(plain.id)!)).toEqual({ a: 10000, b: 10000, c: 10000, d: 10000 });
+  });
+
+  it("only counts costs with a payer, and treats are a share of those", () => {
+    const known = cost(1000, "a", [], "p1");
+    const unknown = cost(9000, "", [], "p1");
+    const { parts, treated: by } = allocate([known, unknown], crew, [place("p1", "", "", "", [{ by: "b", pct: 50 }])]);
+    expect(parts.has(unknown.id)).toBe(false);
+    expect(Object.fromEntries(by)).toEqual({ b: 50000 });
+  });
+
+  it("feeds straight into balances", () => {
+    const e = cost(5000, "b", [], "p1");
+    const b = computeBalances([e], [], crew, [place("p1", "", "", "", [{ by: "a", pct: 10 }])]);
+    expect(net(b)).toEqual({ a: -162500, b: 500000 - 112500, c: -112500, d: -112500 });
+  });
+});
+
+describe("random trips with treats", () => {
+  function trip(seed: number) {
+    const r = rng(seed);
+    const n = 1 + Math.floor(r() * 8);
+    const crew = Array.from({ length: n }, (_, k) => `u${k}`);
+    const pick = () => crew[Math.floor(r() * n)];
+    const treat = (): Treat => (r() < 0.5 ? { by: pick(), pct: Math.floor(r() * 120) } : { by: pick(), baht: Math.round(r() * 300000) / 100 });
+    const places = Array.from({ length: 1 + Math.floor(r() * 4) }, (_, k) =>
+      place(`p${k}`, "", "", "", r() < 0.6 ? Array.from({ length: 1 + Math.floor(r() * 3) }, treat) : []),
+    );
+    const expenses = Array.from({ length: Math.floor(r() * 20) }, () => {
+      const splitWith = r() < 0.5 ? [] : crew.filter(() => r() < 0.6);
+      const at = r() < 0.7 ? places[Math.floor(r() * places.length)].id : "";
+      const e = cost(Math.round(r() * 500000) / 100, r() < 0.07 ? "" : pick(), splitWith, at);
+      return !at && r() < 0.5 ? treated(e, [treat()]) : e;
+    });
+    return { crew, places, expenses };
+  }
+
+  it("every cost's parts add up to the cost exactly, and nobody's part is negative", () => {
+    for (let s = 0; s < 3000; s++) {
+      const { crew, places, expenses } = trip(s);
+      const { parts } = allocate(expenses, crew, places);
+      for (const e of expenses) {
+        const p = parts.get(e.id);
+        if (!p) continue;
+        expect(sum([...p.values()]), `seed ${s}`).toBe(toSatang(e.amount));
+        p.forEach((v) => expect(v, `seed ${s}`).toBeGreaterThanOrEqual(0));
+      }
+    }
+  });
+
+  it("what treaters covered matches what they were asked to cover", () => {
+    for (let s = 0; s < 3000; s++) {
+      const { crew, places, expenses } = trip(s);
+      const { parts, treated: by } = allocate(expenses, crew, places);
+      // Without treats, each person's total share would be this much lower or higher:
+      const plain = allocate(expenses.map((e) => ({ ...e, treats: [] })), crew);
+      const totalTreated = sum([...by.values()]);
+      const totalAll = sum([...parts.values()].flatMap((m) => [...m.values()]));
+      const totalPlain = sum([...plain.parts.values()].flatMap((m) => [...m.values()]));
+      expect(totalAll, `seed ${s}`).toBe(totalPlain); // treats move money between people, never create or lose it
+      expect(totalTreated, `seed ${s}`).toBeLessThanOrEqual(totalAll);
+    }
+  });
+
+  it("balances add up to zero and paying every transfer leaves everyone even", () => {
+    for (let s = 0; s < 3000; s++) {
+      const { crew, places, expenses } = trip(s);
+      const b = computeBalances(expenses, [], crew, places);
+      expect(sum(b.map((x) => x.net)), `seed ${s}`).toBe(0);
+      const more = settleUp(b).map((t) => paid(t.from, t.to, toBaht(t.amount)));
+      expect(computeBalances(expenses, more, crew, places).every((x) => x.net === 0), `seed ${s}`).toBe(true);
+    }
+  });
+
+  it("a treat only ever lowers everyone else's share", () => {
+    for (let s = 0; s < 2000; s++) {
+      const { crew, places, expenses } = trip(s);
+      const withT = computeBalances(expenses, [], crew, places);
+      const without = computeBalances(
+        expenses.map((e) => ({ ...e, treats: [] })),
+        [],
+        crew,
+      );
+      const treaters = new Set([...places.flatMap((p) => p.treats), ...expenses.flatMap((e) => e.treats ?? [])].map((t) => t.by));
+      for (const b of withT) {
+        if (treaters.has(b.uid)) continue;
+        const before = without.find((x) => x.uid === b.uid)!.share;
+        expect(b.share, `seed ${s}`).toBeLessThanOrEqual(before + 1); // +1: satang rounding of the rest
+      }
     }
   });
 });

@@ -25,7 +25,7 @@ import {
 } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import { db } from "./firebase";
-import type { Activity, Comment, Expense, Payment, Place, Trip, UserProfile, Visibility } from "./types";
+import type { Activity, Comment, Expense, Payment, Place, Treat, Trip, UserProfile, Visibility } from "./types";
 
 // ---------- converters ----------
 export function asTrip(d: QueryDocumentSnapshot<DocumentData> | { id: string; data(): DocumentData | undefined }): Trip {
@@ -63,6 +63,7 @@ export function asPlace(d: QueryDocumentSnapshot<DocumentData>): Place {
     order: x.order ?? 0,
     likes: x.likes ?? [],
     goers: x.goers ?? [],
+    treats: cleanTreats(x.treats),
     commentCount: typeof x.commentCount === "number" ? x.commentCount : undefined,
     createdBy: x.createdBy ?? "",
     createdAt: x.createdAt,
@@ -666,9 +667,29 @@ export function asExpense(d: QueryDocumentSnapshot<DocumentData>): Expense {
     placeId: x.placeId ?? "",
     paidBy: x.paidBy ?? "", // "" on costs logged before splitting existed: ask, don't guess
     splitWith: Array.isArray(x.splitWith) ? x.splitWith : [],
+    treats: cleanTreats(x.treats),
     createdBy: x.createdBy ?? "",
     createdAt: x.createdAt,
   };
+}
+
+/** Treats as stored: drop anything malformed, keep at most 10. */
+export function cleanTreats(v: unknown): Treat[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter((t): t is Treat => !!t && typeof t.by === "string" && t.by !== "" && (typeof t.pct === "number" || typeof t.baht === "number"))
+    .map((t) => (typeof t.pct === "number" ? { by: t.by, pct: Math.min(100, Math.max(0, t.pct)) } : { by: t.by, baht: Math.max(0, Math.round(t.baht! * 100) / 100) }))
+    .slice(0, 10);
+}
+
+/** People covering part of a place's bill. */
+export async function setPlaceTreats(tripId: string, placeId: string, treats: Treat[]) {
+  await updateDoc(doc(db, "trips", tripId, "places", placeId), { treats: cleanTreats(treats) });
+}
+
+/** People covering part of one other cost. */
+export async function setExpenseTreats(tripId: string, expenseId: string, treats: Treat[]) {
+  await updateDoc(doc(db, "trips", tripId, "expenses", expenseId), { treats: cleanTreats(treats) });
 }
 
 export interface SplitInput {

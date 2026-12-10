@@ -37,6 +37,7 @@ export function PayerButton({
   onChange,
   disabled = false,
   allowNone = false,
+  heading,
 }: {
   value: string; // "" = nobody yet
   crew: string[];
@@ -45,6 +46,7 @@ export function PayerButton({
   onChange: (uid: string) => void;
   disabled?: boolean;
   allowNone?: boolean; // offer "Not sure yet" ("" = nobody); it's left out of the split until set
+  heading?: string; // menu title; "Who paid?" by default
 }) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
@@ -114,7 +116,7 @@ export function PayerButton({
             style={{ position: "fixed", right: pos.right, top: pos.top, bottom: pos.bottom }}
             className="z-[80] w-52 overflow-hidden rounded-[12px] border border-sand bg-paper py-1 shadow-lift"
           >
-            <p className="px-3 pb-1 pt-1.5 text-[12px] font-semibold text-muted">{t("money.whoPaid")}</p>
+            <p className="px-3 pb-1 pt-1.5 text-[12px] font-semibold text-muted">{heading ?? t("money.whoPaid")}</p>
             {people.map((uid) => (
               <button
                 key={uid}

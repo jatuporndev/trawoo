@@ -553,12 +553,12 @@ function Overview({
   // Your own balance, plus how many transfers the whole crew still has to make.
   const { myNet, transfersLeft } = useMemo(() => {
     if (!canSpend) return { myNet: 0, transfersLeft: 0 };
-    const balances = computeBalances(expenses, payments, trip.memberIds);
+    const balances = computeBalances(expenses, payments, trip.memberIds, places);
     return {
       myNet: balances.find((b) => b.uid === uid)?.net ?? 0,
       transfersLeft: settleUp(balances).length,
     };
-  }, [canSpend, expenses, payments, trip.memberIds, uid]);
+  }, [canSpend, expenses, payments, trip.memberIds, uid, places]);
   const todays = phase === "now" ? places.filter((p) => p.date === today()) : [];
 
   return (

@@ -182,7 +182,7 @@ service cloud.firestore {
       match /places/{placeId} {
         function validPlace(d) {
           return d.keys().hasOnly(['name', 'url', 'address', 'lat', 'lng', 'note', 'date', 'time',
-                                   'emoji', 'order', 'likes', 'commentCount', 'goers', 'createdBy', 'createdAt', 'updatedAt'])
+                                   'emoji', 'order', 'likes', 'commentCount', 'goers', 'treats', 'createdBy', 'createdAt', 'updatedAt'])
             && d.name is string && d.name.size() > 0 && d.name.size() <= 200
             && shortString(d.url, 2000)
             && shortString(d.address, 300)
@@ -195,7 +195,8 @@ service cloud.firestore {
             && d.order is number
             && d.likes is list && d.likes.size() <= 100
             && (!('commentCount' in d) || d.commentCount is int)
-            && (!('goers' in d) || (d.goers is list && d.goers.size() <= 30));
+            && (!('goers' in d) || (d.goers is list && d.goers.size() <= 30))
+            && (!('treats' in d) || (d.treats is list && d.treats.size() <= 10));
         }
 
         allow read: if signedIn() && canView(tripData(tripId));
@@ -228,12 +229,13 @@ service cloud.firestore {
 
       match /expenses/{expenseId} {
         function validExpense(d) {
-          return d.keys().hasOnly(['amount', 'label', 'placeId', 'paidBy', 'splitWith', 'createdBy', 'createdAt'])
+          return d.keys().hasOnly(['amount', 'label', 'placeId', 'paidBy', 'splitWith', 'treats', 'createdBy', 'createdAt'])
             && d.amount is number && d.amount > 0 && d.amount < 1000000000
             && shortString(d.label, 100)
             && shortString(d.placeId, 100)
             && (!('paidBy' in d) || shortString(d.paidBy, 128))
-            && (!('splitWith' in d) || (d.splitWith is list && d.splitWith.size() <= 30));
+            && (!('splitWith' in d) || (d.splitWith is list && d.splitWith.size() <= 30))
+            && (!('treats' in d) || (d.treats is list && d.treats.size() <= 10));
         }
 
         // anyone who can see the trip sees its costs

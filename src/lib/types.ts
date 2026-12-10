@@ -43,9 +43,21 @@ export interface Place {
   likes: string[];
   commentCount?: number; // undefined on places from before comments existed
   goers: string[]; // who went, for splitting its costs; [] = the whole crew
+  treats: Treat[]; // people covering part of its bill (see split.ts)
   createdBy: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
+}
+
+/**
+ * Someone covering part of a bill: a percentage of it, or a fixed amount in
+ * baht. What they cover comes off the bill first; the rest is split as usual,
+ * with them still in the split. One of pct / baht is set.
+ */
+export interface Treat {
+  by: string;
+  pct?: number; // 0–100
+  baht?: number;
 }
 
 export interface Expense {
@@ -55,6 +67,7 @@ export interface Expense {
   placeId: string; // "" = not tied to a place (tolls, fuel…)
   paidBy: string; // who paid (not always who logged it); "" = not set yet
   splitWith: string[]; // who shares it; [] = the whole crew
+  treats?: Treat[]; // other costs only: people covering part of it (a place's costs use the place's treats)
   createdBy: string;
   createdAt?: Timestamp;
 }

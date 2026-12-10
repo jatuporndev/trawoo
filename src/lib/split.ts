@@ -1,4 +1,6 @@
-import type { Expense, Payment, Place } from "./types";
+import type { Expense, Payment, Place, Treat } from "./types";
+
+export type { Treat };
 
 /**
  * Splitting costs. All maths is in satang (integers), so nothing drifts.
@@ -28,20 +30,109 @@ export function sharers(e: Pick<Expense, "splitWith">, crew: string[]): string[]
   return [...new Set(e.splitWith.length ? e.splitWith : crew)].sort();
 }
 
-/** Each sharer's part of one expense, in satang. Leftover satang go to the payer first, so they absorb the rounding. */
-export function shares(e: Pick<Expense, "amount" | "paidBy" | "splitWith">, crew: string[]): Map<string, number> {
+/** `amount` satang split evenly between `who`. Leftover satang go to the payer first, so they absorb the rounding. */
+function splitEven(amount: number, who: string[], payer: string): Map<string, number> {
   const out = new Map<string, number>();
-  const amount = toSatang(e.amount);
-  const who = sharers(e, crew);
   if (!who.length || amount <= 0) return out;
   const base = Math.floor(amount / who.length);
   const extra = amount - base * who.length;
-  const order = who.includes(e.paidBy) ? [e.paidBy, ...who.filter((w) => w !== e.paidBy)] : who;
+  const order = who.includes(payer) ? [payer, ...who.filter((w) => w !== payer)] : who;
   order.forEach((w, i) => out.set(w, base + (i < extra ? 1 : 0)));
   return out;
 }
 
-export function computeBalances(expenses: Expense[], payments: Payment[], crew: string[]): Balance[] {
+/** Each sharer's part of one expense, in satang, ignoring any treats. */
+export function shares(e: Pick<Expense, "amount" | "paidBy" | "splitWith">, crew: string[]): Map<string, number> {
+  return splitEven(toSatang(e.amount), sharers(e, crew), e.paidBy);
+}
+
+
+/** Satang each treat covers out of `total`, in order, never more than what's left of the bill. */
+export function treatAmounts(treats: Treat[], total: number): { by: string; amount: number }[] {
+  const bill = Math.max(0, total);
+  let left = bill;
+  return treats.map((t) => {
+    const want = t.pct != null ? Math.round((bill * Math.min(100, Math.max(0, t.pct))) / 100) : Math.max(0, toSatang(t.baht ?? 0));
+    const amount = Math.min(want, left);
+    left -= amount;
+    return { by: t.by, amount };
+  });
+}
+
+/**
+ * `amount` spread over `weights` in proportion, exactly (largest remainder).
+ * No piece is ever more than its weight while amount <= the sum of weights.
+ */
+export function spread(amount: number, weights: number[]): number[] {
+  const total = weights.reduce((a, b) => a + b, 0);
+  if (amount <= 0 || total <= 0) return weights.map(() => 0);
+  const A = BigInt(amount);
+  const W = BigInt(total);
+  const base = weights.map((w) => (A * BigInt(w)) / W);
+  const rest = weights.map((w, i) => ({ i, r: (A * BigInt(w)) % W }));
+  let left = A - base.reduce((a, b) => a + b, 0n);
+  rest.sort((a, b) => (b.r > a.r ? 1 : b.r < a.r ? -1 : a.i - b.i));
+  for (const { i } of rest) {
+    if (left <= 0n) break;
+    base[i] += 1n;
+    left -= 1n;
+  }
+  return base.map(Number);
+}
+
+export interface Allocation {
+  parts: Map<string, Map<string, number>>; // expense id → who → satang (their share, treats included)
+  treated: Map<string, number>; // who → satang they covered for others
+}
+
+/**
+ * Everyone's part of every counted cost (one with a payer and something to
+ * split), treats included. A place's treats cover all its costs together, in
+ * proportion to each cost; a cost's own treats (other costs) cover just it.
+ */
+export function allocate(expenses: Expense[], crew: string[], places: Pick<Place, "id" | "treats">[] = []): Allocation {
+  const parts = new Map<string, Map<string, number>>();
+  const treated = new Map<string, number>();
+  const placeTreats = new Map(places.filter((p) => p.treats?.length).map((p) => [p.id, p.treats!]));
+  const groups = new Map<string, { treats: Treat[]; costs: Expense[] }>();
+
+  for (const e of expenses) {
+    if (!e.paidBy || toSatang(e.amount) <= 0 || !sharers(e, crew).length) continue; // not counted yet
+    const fromPlace = e.placeId ? placeTreats.get(e.placeId) : undefined;
+    const treats = fromPlace ?? (e.treats?.length ? e.treats : undefined);
+    if (!treats) {
+      parts.set(e.id, shares(e, crew));
+      continue;
+    }
+    const key = fromPlace ? `place:${e.placeId}` : `cost:${e.id}`;
+    const g = groups.get(key) ?? { treats, costs: [] };
+    g.costs.push(e);
+    groups.set(key, g);
+  }
+
+  for (const { treats, costs } of groups.values()) {
+    const amounts = costs.map((e) => toSatang(e.amount));
+    const room = [...amounts]; // what's still uncovered on each cost
+    const covered = costs.map(() => new Map<string, number>());
+    for (const t of treatAmounts(treats, amounts.reduce((a, b) => a + b, 0))) {
+      if (!t.amount) continue;
+      spread(t.amount, room).forEach((v, i) => {
+        if (!v) return;
+        room[i] -= v;
+        covered[i].set(t.by, (covered[i].get(t.by) ?? 0) + v);
+      });
+      treated.set(t.by, (treated.get(t.by) ?? 0) + t.amount);
+    }
+    costs.forEach((e, i) => {
+      const mine = splitEven(room[i], sharers(e, crew), e.paidBy);
+      covered[i].forEach((v, w) => mine.set(w, (mine.get(w) ?? 0) + v));
+      parts.set(e.id, mine);
+    });
+  }
+  return { parts, treated };
+}
+
+export function computeBalances(expenses: Expense[], payments: Payment[], crew: string[], places: Pick<Place, "id" | "treats">[] = []): Balance[] {
   const rows = new Map<string, Balance>();
   const row = (uid: string) => {
     let r = rows.get(uid);
@@ -50,12 +141,12 @@ export function computeBalances(expenses: Expense[], payments: Payment[], crew: 
   };
   crew.forEach(row);
 
+  const { parts } = allocate(expenses, crew, places); // costs with no payer yet are left out
   for (const e of expenses) {
-    if (!e.paidBy) continue; // no payer yet: left out until someone sets it
-    const parts = shares(e, crew);
-    if (!parts.size) continue;
+    const mine = parts.get(e.id);
+    if (!mine) continue;
     row(e.paidBy).paid += toSatang(e.amount);
-    parts.forEach((v, w) => (row(w).share += v));
+    mine.forEach((v, w) => (row(w).share += v));
   }
 
   rows.forEach((r) => (r.net = r.paid - r.share));

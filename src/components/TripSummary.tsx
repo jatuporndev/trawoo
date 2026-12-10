@@ -8,8 +8,8 @@ import { useSocial } from "@/lib/social";
 import { useExpenses, usePayments, usePlaces, useProfiles, useTrip } from "@/lib/hooks";
 import { formatBaht } from "@/lib/db";
 import { dayRange, formatDay, formatRange, tripLength } from "@/lib/dates";
-import { OTHER_BUCKET, computeBalances, costBuckets, settleUp, shares, sharers, toBaht, toSatang } from "@/lib/split";
-import type { Expense, Payment, UserProfile } from "@/lib/types";
+import { OTHER_BUCKET, allocate, computeBalances, costBuckets, settleUp, sharers, toBaht, toSatang } from "@/lib/split";
+import type { Expense, Payment, Place, UserProfile } from "@/lib/types";
 import { Avatar, EmptyState, PlaceMark } from "./ui";
 import { useT } from "@/lib/i18n";
 
@@ -96,7 +96,7 @@ export function TripSummary({ id }: { id: string }) {
           </div>
 
           {isMember ? (
-            <CrewSections uid={uid} crew={crew} expenses={expenses} payments={payments} profiles={profiles} name={name} bucketOf={bucketOf} bucketName={bucketName} />
+            <CrewSections uid={uid} crew={crew} places={places} expenses={expenses} payments={payments} profiles={profiles} name={name} bucketOf={bucketOf} bucketName={bucketName} />
           ) : (
             <p className="mt-6 rounded-2xl bg-cream px-4 py-3.5 text-sm text-muted">{t("money.summary.crewOnly")}</p>
           )}
@@ -159,6 +159,7 @@ export function TripSummary({ id }: { id: string }) {
 function CrewSections({
   uid,
   crew,
+  places,
   expenses,
   payments,
   profiles,
@@ -174,10 +175,12 @@ function CrewSections({
   name: (u: string) => string;
   bucketOf: (e: Expense) => string;
   bucketName: Map<string, string>;
+  places: Place[];
 }) {
   const { t, rich } = useT();
-  const before = computeBalances(expenses, [], crew); // costs only
-  const after = computeBalances(expenses, payments, crew); // after paybacks
+  const alloc = allocate(expenses, crew, places); // everyone's part of each cost, treats included
+  const before = computeBalances(expenses, [], crew, places); // costs only
+  const after = computeBalances(expenses, payments, crew, places); // after paybacks
   const transfers = settleUp(after);
   const noPayer = expenses.filter((e) => !e.paidBy);
   const sent = (u: string) => payments.filter((p) => p.from === u).reduce((s, p) => s + toSatang(p.amount), 0);
@@ -231,6 +234,11 @@ function CrewSections({
                           {t("money.paidShare", { paid: baht(paidOf(b.uid)), share: baht(shareOf(b.uid)) })}
                           {settled !== 0 && ` · ${t(settled > 0 ? "money.summary.paidBackX" : "money.summary.gotBackX", { x: baht(Math.abs(settled)) })}`}
                         </span>
+                        {(alloc.treated.get(b.uid) ?? 0) > 0 && (
+                          <span className="block truncate text-[12.5px] tabular-nums text-forest-3">
+                            {t("money.treat.coveredX", { x: baht(alloc.treated.get(b.uid)!) })}
+                          </span>
+                        )}
                       </span>
                     </span>
                     <span className="hidden text-right text-[14px] tabular-nums text-ink md:block">{baht(paidOf(b.uid))}</span>
@@ -241,7 +249,7 @@ function CrewSections({
                     <Net satang={b.net} />
                     <ChevronDown size={16} className="text-forest/30 transition-transform group-open:rotate-180" />
                   </summary>
-                  <PersonCosts u={b.uid} crew={crew} expenses={expenses} payments={payments} name={name} bucketOf={bucketOf} bucketName={bucketName} />
+                  <PersonCosts u={b.uid} parts={alloc.parts} expenses={expenses} payments={payments} name={name} bucketOf={bucketOf} bucketName={bucketName} />
                 </details>
               );
             })}
@@ -303,7 +311,7 @@ function CrewSections({
 /** One person's lines: each cost they paid for or share in, then their paybacks. Sums match their row. */
 function PersonCosts({
   u,
-  crew,
+  parts,
   expenses,
   payments,
   name,
@@ -311,7 +319,7 @@ function PersonCosts({
   bucketName,
 }: {
   u: string;
-  crew: string[];
+  parts: Map<string, Map<string, number>>; // from allocate(): treats included
   expenses: Expense[];
   payments: Payment[];
   name: (u: string) => string;
@@ -320,8 +328,8 @@ function PersonCosts({
 }) {
   const { t } = useT();
   const lines = expenses
-    .filter((e) => e.paidBy && (e.paidBy === u || shares(e, crew).has(u)))
-    .map((e) => ({ e, paid: e.paidBy === u ? toSatang(e.amount) : 0, share: shares(e, crew).get(u) ?? 0 }));
+    .filter((e) => parts.has(e.id) && (e.paidBy === u || parts.get(e.id)!.has(u)))
+    .map((e) => ({ e, paid: e.paidBy === u ? toSatang(e.amount) : 0, share: parts.get(e.id)!.get(u) ?? 0 }));
   const mine = payments.filter((p) => p.from === u || p.to === u);
 
   if (!lines.length && !mine.length) return <p className="bg-cream/60 px-3.5 py-3 text-[13px] text-muted">{t("money.summary.nothingHere")}</p>;
