@@ -17,7 +17,7 @@ export interface BankApp {
 }
 
 export const BANK_APPS: BankApp[] = [
-  { id: "kplus", name: "K PLUS", android: "com.kasikorn.retail.mbanking.wap", ios: "kplus" }, // unverified
+  { id: "kplus", name: "K PLUS", android: "com.kasikorn.retail.mbanking.wap", ios: "kbank.kplus" }, // checked on an iPhone
   { id: "scb", name: "SCB EASY", android: "com.scb.phone", ios: "scbeasy" }, // seen in gateway docs
   { id: "ktb", name: "Krungthai NEXT", android: "ktbcs.netbank", ios: "ktbnext" }, // seen in gateway docs
   { id: "bbl", name: "Bangkok Bank", android: "com.bbl.mobilebanking", ios: "bualuangmbanking" }, // seen in gateway docs
