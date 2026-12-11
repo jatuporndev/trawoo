@@ -1,11 +1,23 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useDragControls } from "motion/react";
 import { X } from "lucide-react";
 import { useMediaQuery } from "@/lib/hooks";
 import { useT } from "@/lib/i18n";
+
+// Open sheets can stack (e.g. Split costs, then a place on top) and close in
+// any order, so count them: the page scrolls again only when the last one closes.
+// Saving and restoring body.overflow per sheet left it stuck on "hidden".
+let locks = 0;
+function lockScroll() {
+  if (locks++ === 0) document.body.style.overflow = "hidden";
+  return () => {
+    locks = Math.max(0, locks - 1);
+    if (locks === 0) document.body.style.overflow = "";
+  };
+}
 
 /**
  * Bottom sheet on phones, centered dialog on desktop.
@@ -34,17 +46,20 @@ export function Sheet({
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
+  // Latest onClose without re-running the effects (it's often a new arrow each render)
+  const close = useRef(onClose);
+  close.current = onClose;
+
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close.current();
     window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const unlock = lockScroll();
     return () => {
       window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
+      unlock();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!mounted) return null;
 
