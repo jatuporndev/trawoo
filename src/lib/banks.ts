@@ -5,9 +5,10 @@
  *
  * Android: an intent URL with the app's package, so a missing app falls
  * through to its Play Store page instead of an error.
- * iOS: the app's own URL scheme. Banks don't publish these; the ones marked
- * "seen in gateway docs" appear in payment-gateway integration guides, the
- * rest are unverified. Apps with no scheme are hidden on iOS.
+ * iOS: the app's own URL scheme. Banks don't publish these, so only schemes
+ * with evidence are listed (2C2P's deep-link docs, or opened on an iPhone);
+ * never a guess. Apps with no scheme are hidden on iOS.
+ * Every Android package was checked against its Google Play listing.
  */
 export interface BankApp {
   id: string;
@@ -18,13 +19,13 @@ export interface BankApp {
 
 export const BANK_APPS: BankApp[] = [
   { id: "kplus", name: "K PLUS", android: "com.kasikorn.retail.mbanking.wap", ios: "kbank.kplus" }, // checked on an iPhone
-  { id: "scb", name: "SCB EASY", android: "com.scb.phone", ios: "scbeasy" }, // seen in gateway docs
-  { id: "ktb", name: "Krungthai NEXT", android: "ktbcs.netbank", ios: "ktbnext" }, // seen in gateway docs
-  { id: "bbl", name: "Bangkok Bank", android: "com.bbl.mobilebanking", ios: "bualuangmbanking" }, // seen in gateway docs
+  { id: "scb", name: "SCB EASY", android: "com.scb.phone", ios: "scbeasy" }, // 2C2P docs; opened on an iPhone
+  { id: "ktb", name: "Krungthai NEXT", android: "ktbcs.netbank", ios: "ktbnext" }, // 2C2P docs
+  { id: "bbl", name: "Bangkok Bank", android: "com.bbl.mobilebanking", ios: "bualuangmbanking" }, // 2C2P docs
   { id: "kma", name: "Krungsri", android: "com.krungsri.kma" },
   { id: "ttb", name: "ttb touch", android: "com.TMBTOUCH.PRODUCTION" },
   { id: "gsb", name: "MyMo", android: "com.mobilife.gsb.mymo" },
-  { id: "make", name: "MAKE by KBank", android: "com.kasikornbank.kbiz.make" }, // unverified
+  { id: "make", name: "MAKE by KBank", android: "com.kasikornbank.makebykbank" },
 ];
 
 export type Platform = "android" | "ios" | "other";
